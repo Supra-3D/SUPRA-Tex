@@ -6,6 +6,9 @@ outside this inference-only package.
 """
 from __future__ import annotations
 
+from supratex.inference_options import load_options
+from . import voxelizer
+
 import json
 import math
 import os
@@ -178,28 +181,36 @@ def _load_geometry(root: Path, torch: Any) -> tuple[Any, Any]:
         raise ValueError("geometry.pt must contain tensor keys verts and faces") from error
 
 
-def _load_case(input_dir: str | Path, torch: Any, image: Any, remove_floaters: bool = False) -> dict[str, Any]:
+def _load_case(input_dir: str | Path, torch: Any, image: Any, remove_floaters: bool = False, prepared_case=None) -> dict[str, Any]:
     root = Path(input_dir)
-    required = {name: _file(root / name, name) for name in ("camera.json", "condition_rgba.png", "albedo.png", "mra.png")}
-    vertices, faces = _load_geometry(root, torch)
+    if prepared_case is None:
+        required = {name: _file(root / name, name) for name in ("camera.json", "condition_rgba.png", "albedo.png", "mra.png")}
+        vertices, faces = _load_geometry(root, torch)
+    else:
+        vertices = torch.from_numpy(prepared_case['geometry']['verts']).float().contiguous()
+        faces = torch.from_numpy(prepared_case['geometry']['faces']).long().contiguous()
     if vertices.ndim != 2 or vertices.shape[1] != 3 or faces.ndim != 2 or faces.shape[1] != 3:
         raise ValueError("geometry must contain verts[N,3] and faces[M,3]")
-    rgba = image.open(required["condition_rgba.png"]).convert("RGBA")
-    albedo, mra = image.open(required["albedo.png"]).convert("RGB"), image.open(required["mra.png"]).convert("RGB")
+    if prepared_case is None:
+        rgba = image.open(required["condition_rgba.png"]).convert("RGBA")
+        albedo, mra = image.open(required["albedo.png"]).convert("RGB"), image.open(required["mra.png"]).convert("RGB")
+    else:
+        rgba = image.fromarray(prepared_case['rgba']).convert('RGBA')
+        albedo, mra = (image.fromarray(prepared_case[k]).convert('RGB') for k in ('albedo','mra'))
     if rgba.size[0] != rgba.size[1]:
         raise ValueError("condition_rgba.png must be square")
     if albedo.size != (RESOLUTION, RESOLUTION) or mra.size != (RESOLUTION, RESOLUTION):
         raise ValueError("albedo.png and mra.png must be 1024 by 1024 RGB maps")
     try:
-        camera = json.loads(required["camera.json"].read_text(encoding="utf-8"))
+        camera = dict(prepared_case["camera"]) if prepared_case is not None else json.loads(required["camera.json"].read_text(encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise ValueError("camera.json must be valid JSON") from error
     if "camera_angle_x" not in camera or "distance" not in camera:
         raise ValueError("camera.json must provide canonical camera_angle_x and distance")
     image_depth = None
-    if (root / "image_depth.npy").is_file():
+    if (prepared_case is not None and prepared_case.get("image_depth") is not None) or (prepared_case is None and (root / "image_depth.npy").is_file()):
         import numpy as np
-        raw = np.load(root / "image_depth.npy", allow_pickle=False)
+        raw = prepared_case["image_depth"] if prepared_case is not None else np.load(root / "image_depth.npy", allow_pickle=False)
         if raw.shape != rgba.size[::-1]:
             raise ValueError("image_depth.npy must match the condition_rgba.png pixel grid")
         if raw.dtype.kind not in "fiu":
@@ -207,6 +218,14 @@ def _load_case(input_dir: str | Path, torch: Any, image: Any, remove_floaters: b
         raw = raw.astype(np.float32)
         raw[~np.isfinite(raw) | (raw <= 0)] = np.nan
         image_depth = np.asarray(image.fromarray(raw).resize((RESOLUTION, RESOLUTION), image.Resampling.NEAREST), dtype=np.float32)
+    if os.environ.get('SUPRA_TEX_AUDIT_ARRAYS') == '1':
+        import numpy as np, hashlib
+        arrays = dict(vertices=vertices.numpy(), faces=faces.numpy(), rgba=np.asarray(rgba),
+                      albedo=np.asarray(albedo), mra=np.asarray(mra))
+        if image_depth is not None: arrays['image_depth'] = image_depth
+        audit = {k: dict(shape=list(v.shape), dtype=v.dtype.str, sha256=hashlib.sha256(v.tobytes()).hexdigest()) for k,v in arrays.items()}
+        audit['camera'] = camera
+        (root.parent.parent/'handoff_audit.json').write_text(json.dumps(audit,indent=2))
     if remove_floaters:
         import numpy as np
         from .geometry_cleanup import remove_floaters as clean
@@ -249,9 +268,12 @@ def _camera(spec: Mapping[str, Any], device: str, torch: Any, utils3d: Any) -> t
     return utils3d.torch.extrinsics_look_at(eye, torch.zeros(3, device=device), torch.tensor([0., 1., 0.], device=device)), utils3d.torch.intrinsics_from_fov_xy(torch.tensor(float(spec["camera_angle_x"]), device=device), torch.tensor(float(spec["camera_angle_x"]), device=device))
 
 
-def _shape(vertices: Any, faces: Any, encoder: Any, runtime: Mapping[str, Any], device: str) -> tuple[Any, Any]:
+def _shape(vertices: Any, faces: Any, encoder: Any, runtime: Mapping[str, Any], device: str, options=None) -> tuple[Any, Any]:
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     torch, o_voxel, sparse = runtime["torch"], runtime["o_voxel"], runtime["sparse"]
-    indices, dual_vertices, intersected = o_voxel.convert.mesh_to_flexible_dual_grid(vertices=vertices.float().cpu().contiguous(), faces=faces.long().cpu().contiguous(), grid_size=RESOLUTION, aabb=[[-.5, -.5, -.5], [.5, .5, .5]], face_weight=1., boundary_weight=.2, regularization_weight=1e-2, timing=False)
+    indices, dual_vertices, intersected = voxelizer.convert(runtime, enabled=options.runtime.ordered_cpu_voxel, backend=options.runtime.voxel_backend, device=device, vertices=vertices, faces=faces, grid_size=RESOLUTION, aabb=[[-.5, -.5, -.5], [.5, .5, .5]], face_weight=1., boundary_weight=.2, regularization_weight=1e-2, timing=False)
     offsets = (dual_vertices.float() * RESOLUTION - indices.float()).clamp(0, 1)
     coords = torch.cat((torch.zeros_like(indices[:, :1]), indices), dim=1).int().to(device)
     vertices_sparse = sparse.SparseTensor(offsets.to(device), coords)
@@ -262,8 +284,11 @@ def _shape(vertices: Any, faces: Any, encoder: Any, runtime: Mapping[str, Any], 
 ALIGNMENT_WARNING_IOU = .9
 
 
-def _alignment_report(uv: Any, alpha: Any, admission: Mapping[str, int], np: Any, image: Any, image_filter: Any) -> dict[str, float]:
+def _alignment_report(uv: Any, alpha: Any, admission: Mapping[str, int], np: Any, image: Any, image_filter: Any, options=None) -> dict[str, float]:
     """Compare the projected geometry silhouette with the image foreground and print the result."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     pixels = (uv.detach().cpu().numpy() * RESOLUTION).astype(np.int64)
     inside = (pixels >= 0).all(1) & (pixels < RESOLUTION).all(1)
     splat = np.zeros((RESOLUTION, RESOLUTION), dtype=np.uint8)
@@ -302,8 +327,11 @@ def _source_footprint_safe(keep: Any, grid: Any, runtime: Mapping[str, Any], dev
     return contribution <= 1e-6
 
 
-def _partial(surface: Any, shape: Any, case: Mapping[str, Any], external: Any, projection: Any, encoder: Any, normalization: Mapping[str, Any], runtime: Mapping[str, Any], device: str) -> tuple[Any, dict[str, Any]]:
+def _partial(surface: Any, shape: Any, case: Mapping[str, Any], external: Any, projection: Any, encoder: Any, normalization: Mapping[str, Any], runtime: Mapping[str, Any], device: str, options=None) -> tuple[Any, dict[str, Any]]:
     """Encode observations and return the depth-gate handoff for front refine."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     torch, F, np, image, image_filter, sparse = runtime["torch"], runtime["F"], runtime["np"], runtime["Image"], runtime["ImageFilter"], runtime["sparse"]
     coords = surface.coords[:, 1:].long(); points = (coords.float() + .5) / RESOLUTION - .5
     camera = (torch.cat((points, torch.ones_like(points[:, :1])), dim=1) @ external.T)[:, :3]
@@ -315,23 +343,26 @@ def _partial(surface: Any, shape: Any, case: Mapping[str, Any], external: Any, p
     alpha = np.asarray(case["rgba"].getchannel("A"), dtype=np.uint8)
     mask = image.fromarray(np.where(alpha >= 254, 255, 0).astype(np.uint8)).resize((RESOLUTION, RESOLUTION), image.Resampling.NEAREST).filter(image_filter.MinFilter(5))
     trusted = torch.from_numpy(np.asarray(mask, dtype=np.uint8).copy() == 255)
-    bits, ordered, order = native_observation.build_occupancy_index(coords)
+    bits, ordered, order = native_observation.build_occupancy_index(coords, options=options)
     admission: dict[str, Any] = {}
     depth_gate: dict[str, Any] = {}
     completion_metadata: dict[str, Any] = {}
+    case = dict(case)
+    if case.get("image_depth") is not None and case["image_depth"].shape != (RESOLUTION, RESOLUTION):
+        case["image_depth"] = np.asarray(image.fromarray(case["image_depth"]).resize((RESOLUTION, RESOLUTION), image.Resampling.NEAREST), dtype=np.float32)
     if case.get("image_depth") is None:
-        owners = native_observation.pixel_first_occupied(dict(case["camera"]), bits, trusted, stats=admission)
+        owners = native_observation.pixel_first_occupied(dict(case["camera"]), bits, trusted, stats=admission, options=options)
     else:
         owners = native_observation.pixel_first_occupied(dict(case["camera"]), bits, trusted, stats=admission,
-                                                         image_depth=case["image_depth"], depth_gate_out=depth_gate)
-    _alignment_report(uv, alpha, admission, np, image, image_filter)
+                                                         image_depth=case["image_depth"], depth_gate_out=depth_gate, options=options)
+    _alignment_report(uv, alpha, admission, np, image, image_filter, options=options)
     if admission.get("image_depth"):
         diagnostic = admission["image_depth"]
         detail = f" ({diagnostic['reason']})" if diagnostic.get("reason") else ""
         print(f"Image depth gate: {diagnostic['status']}{detail}; "
               f"{diagnostic['valid_pixels']} paired depth pixels, "
               f"{diagnostic['rejected_pixels']} mismatch pixels", flush=True)
-    visible = native_observation.owner_rows(coords, owners, ordered, order)
+    visible = native_observation.owner_rows(coords, owners, ordered, order, options=options)
     if "keep_mask" in depth_gate:
         depth_keep = np.asarray(depth_gate["keep_mask"], dtype=bool)
         safe = _source_footprint_safe(depth_keep, grid, runtime, device)
@@ -343,11 +374,14 @@ def _partial(surface: Any, shape: Any, case: Mapping[str, Any], external: Any, p
               f"additional voxel samples crossing the mismatch mask; {admission['observed_voxels']} observed voxels", flush=True)
     if not bool(visible.any()): raise RuntimeError("the trusted alpha gate leaves no observed material surface")
     with torch.no_grad():
-        observation = native_observation.encode_partial(encoder, coords, visible, sampled(case["albedo"]), sampled(case["mra"]), shape.coords[:, 1:], dict(normalization), sparse, device)
+        observation = native_observation.encode_partial(encoder, coords, visible, sampled(case["albedo"]), sampled(case["mra"]), shape.coords[:, 1:], dict(normalization), sparse, device, options=options)
     return observation, completion_metadata
 
 
-def _export(output: Path, representation: Any, texture_size: int, decimation_target: int, texture_format: str, runtime: Mapping[str, Any], *, gutter: bool = False, low_vram: bool = False) -> None:
+def _export(output: Path, representation: Any, texture_size: int, decimation_target: int, texture_format: str, runtime: Mapping[str, Any], *, gutter: bool = False, low_vram: bool = False, options=None, prepared_scene=None) -> None:
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     if output.suffix.lower() != ".glb": raise ValueError("output must have a .glb suffix")
     output.parent.mkdir(parents=True, exist_ok=True)
     lock = output.with_name(f".{output.name}.publish.lock")
@@ -361,15 +395,22 @@ def _export(output: Path, representation: Any, texture_size: int, decimation_tar
         raise FileExistsError(f"refusing to overwrite existing output: {output}")
     temporary = output.with_name(f".{output.stem}.tmp.{os.getpid()}.glb")
     try:
-        scene = runtime["to_glb"](vertices=representation.vertices, faces=representation.faces, attr_volume=representation.attrs, coords=representation.coords, attr_layout=LAYOUT, grid_size=RESOLUTION, aabb=[[-.5, -.5, -.5], [.5, .5, .5]], decimation_target=decimation_target, texture_size=texture_size, remesh=True, remesh_band=1, remesh_project=0, use_tqdm=True, **({"low_vram": True} if low_vram else {}))
+        scene = prepared_scene
+        if scene is None:
+            scene = runtime["to_glb"](vertices=representation.vertices, faces=representation.faces, attr_volume=representation.attrs, coords=representation.coords, attr_layout=LAYOUT, grid_size=RESOLUTION, remesh_resolution=options.export.remesh_resolution, aabb=[[-.5, -.5, -.5], [.5, .5, .5]], decimation_target=decimation_target, texture_size=texture_size, remesh=True, remesh_band=1, remesh_project=0, use_tqdm=True, optimization=options.optimization, **({"low_vram": True} if low_vram else {}))
         if gutter:
             from .gutter import apply_gutter
             print(f"Gutter postprocess: {apply_gutter(scene)}", flush=True)
         scene.apply_transform(runtime["np"].asarray([[-1, 0, 0, 0], [0, 0, -1, 0], [0, -1, 0, 0], [0, 0, 0, 1]], dtype=runtime["np"].float64))
-        scene.export(str(temporary), extension_webp=texture_format == "webp")
+        if options.optimization == 'sprint' and texture_format == 'png':
+            from supratex.optimizations.sprint_glb import glb_bytes
+            temporary.write_bytes(glb_bytes(scene))
+        else:
+            scene.export(str(temporary), extension_webp=texture_format == "webp")
         if output.exists():
             raise FileExistsError(f"refusing to overwrite existing output: {output}")
         os.replace(temporary, output)
+        (output.parent/"export_grid.json").write_text(json.dumps(dict(geometry_resolution=options.geometry.resolution, material_resolution=RESOLUTION, remesh_resolution=options.remesh_resolution, texture_size=texture_size), indent=2))
     finally:
         temporary.unlink(missing_ok=True)
         lock.unlink(missing_ok=True)
@@ -425,13 +466,16 @@ def _run_completion_low_vram(*, case: Mapping[str, Any], back_case: Mapping[str,
                              ckpts: Path, config: Mapping[str, Any], dataset: Mapping[str, Any],
                              checkpoint_path: Path, partial_stats: Mapping[str, Any], resolved: Any,
                              runtime: Mapping[str, Any], device: str, seed: int, output: str | Path,
-                             texture_size: int, decimation_target: int, texture_format: str, gutter: bool) -> dict[str, Any]:
+                             texture_size: int, decimation_target: int, texture_format: str, gutter: bool, options=None) -> dict[str, Any]:
     """Serialize completion stages and keep only their CPU handoffs alive."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     torch, models = runtime["torch"], runtime["models"]
     print("Completion low VRAM: sequential models, CPU handoffs, decoder layer offload", flush=True)
     shape_encoder = _load_vae(models, _stem(ckpts / "shape_enc_next_dc_f16c32_fp16", "shape encoder"))
     with _completion_stage(shape_encoder, torch, device):
-        shape, surface = _shape(case["vertices"], case["faces"], shape_encoder, runtime, device)
+        shape, surface = _shape(case["vertices"], case["faces"], shape_encoder, runtime, device, options=options)
         shape_cpu = _stage_sparse(shape, "cpu", keep_topology=True)
         shape = _stage_sparse(shape, device)
     del shape_encoder
@@ -439,7 +483,7 @@ def _run_completion_low_vram(*, case: Mapping[str, Any], back_case: Mapping[str,
     with _completion_stage(texture_encoder, torch, device):
         if back_case is None:
             external, projection = _camera(case["camera"], device, torch, runtime["utils3d"])
-            observation, completion_metadata = _partial(surface, shape, case, external, projection, texture_encoder, partial_stats, runtime, device)
+            observation, completion_metadata = _partial(surface, shape, case, external, projection, texture_encoder, partial_stats, runtime, device, options=options)
             del external, projection
         else:
             from .dual_view import encode_two_views
@@ -451,12 +495,13 @@ def _run_completion_low_vram(*, case: Mapping[str, Any], back_case: Mapping[str,
     from supratex.pipelines.observation_guided_completion import build_completion_model, sample_material_latents
     state = load_completion_state_dict(checkpoint_path, torch_module=torch)
     model = build_completion_model(config, state, assign_weights=True)
+    model.resolution = RESOLUTION // 16
     del state
     with _completion_stage(model, torch, device):
         shape_condition = shape.replace(feats=(shape.feats - torch.as_tensor(dataset["shape_slat_normalization"]["mean"], device=device)[None]) / torch.as_tensor(dataset["shape_slat_normalization"]["std"], device=device)[None])
         noise = shape.replace(feats=torch.randn((shape.coords.shape[0], 32), generator=torch.Generator(device=device).manual_seed(int(seed)), device=device))
         print("Observation cache: disabled (low VRAM)", flush=True)
-        sampled = sample_material_latents(model, noise, concat_cond=shape_condition, partial_z_obs=observation, steps=25, rescale_t=3., sigma_min=1e-5, use_observation_cache=False).samples
+        sampled = sample_material_latents(model, noise, concat_cond=shape_condition, partial_z_obs=observation, steps=options.completion.steps, rescale_t=3., sigma_min=1e-5, use_observation_cache=False).samples
         if not torch.equal(sampled.coords, noise.coords) or sampled.feats.shape != noise.feats.shape:
             raise RuntimeError("material sampler changed sparse support or feature shape")
         generated = shape.replace(feats=sampled.feats.float() * torch.as_tensor(dataset["pbr_slat_normalization"]["std"], device=device)[None] + torch.as_tensor(dataset["pbr_slat_normalization"]["mean"], device=device)[None])
@@ -488,12 +533,16 @@ def _run_completion_low_vram(*, case: Mapping[str, Any], back_case: Mapping[str,
     torch.cuda.empty_cache()
     representation = runtime["MeshWithVoxel"](case["vertices"], case["faces"], [-.5, -.5, -.5], 1. / RESOLUTION, decoded_cpu.coords[:, 1:].int(), decoded_cpu.feats.float().clamp(0, 1), torch.Size([1, 6, RESOLUTION, RESOLUTION, RESOLUTION]), layout=LAYOUT)
     del decoded_cpu
-    _export(Path(output), representation, texture_size, decimation_target, texture_format, runtime, gutter=gutter, low_vram=True)
+    _export(Path(output), representation, texture_size, decimation_target, texture_format, runtime, gutter=gutter, low_vram=True, options=options)
+    completion_metadata["voxelizer"] = voxelizer.status()
     return completion_metadata
 
 
-def _run_completion(*, input_dir: str | Path, output: str | Path, model_config: str | Path, checkpoint: str | Path, trellis_root: str | Path, seed: int = 42, device: str = "cuda", texture_size: int = 4096, decimation_target: int = 500000, texture_format: str = "png", gutter: bool = False, back_case: Mapping[str, Any] | None = None, remove_floaters: bool = False) -> dict[str, Any]:
+def _run_completion(*, input_dir: str | Path, output: str | Path, model_config: str | Path, checkpoint: str | Path, trellis_root: str | Path, seed: int = 42, device: str = "cuda", texture_size: int = 4096, decimation_target: int = 500000, texture_format: str = "png", gutter: bool = False, back_case: Mapping[str, Any] | None = None, remove_floaters: bool = False, options=None, prepared_case=None) -> dict[str, Any]:
     """Complete PBR texture from public input maps and write one new GLB."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     if device != "cuda": raise ValueError("public material completion currently requires device='cuda'")
     if texture_size <= 0 or decimation_target <= 0 or texture_format not in {"png", "webp"}: raise ValueError("invalid GLB export settings")
     config, dataset, checkpoint_path, partial_stats = validate_completion_artifacts(model_config, checkpoint, trellis_root)
@@ -503,7 +552,7 @@ def _run_completion(*, input_dir: str | Path, output: str | Path, model_config: 
         return decoder_paths[value]
     runtime = _runtime(); torch, models = runtime["torch"], runtime["models"]
     if not torch.cuda.is_available(): raise RuntimeError("CUDA is unavailable")
-    case = _load_case(input_dir, torch, runtime["Image"], remove_floaters); ckpts = _completion_vae_root(trellis_root)
+    case = _load_case(input_dir, torch, runtime["Image"], remove_floaters, prepared_case=prepared_case); ckpts = _completion_vae_root(trellis_root)
     if back_case is not None and (case.get("image_depth") is not None or back_case.get("image_depth") is not None):
         raise ValueError("image_depth.npy consistency gating currently supports single-view completion only; "
                          "remove it or prepare the front view with --no-image-depth")
@@ -512,44 +561,54 @@ def _run_completion(*, input_dir: str | Path, output: str | Path, model_config: 
                                         dataset=dataset, checkpoint_path=checkpoint_path, partial_stats=partial_stats,
                                         resolved=resolved, runtime=runtime, device=device, seed=seed, output=output,
                                         texture_size=texture_size, decimation_target=decimation_target,
-                                        texture_format=texture_format, gutter=gutter)
-    shape_encoder = _load_vae(models, _stem(ckpts / "shape_enc_next_dc_f16c32_fp16", "shape encoder")).to(device).eval()
-    texture_encoder = _load_vae(models, _stem(ckpts / "tex_enc_next_dc_f16c32_fp16", "material encoder")).to(device).eval()
-    external, projection = _camera(case["camera"], device, torch, runtime["utils3d"])
-    shape, surface = _shape(case["vertices"], case["faces"], shape_encoder, runtime, device)
-    shape_encoder.to("cpu"); torch.cuda.empty_cache()
-    if back_case is None:
-        observation, completion_metadata = _partial(surface, shape, case, external, projection, texture_encoder, partial_stats, runtime, device)
-    else:
-        from .dual_view import encode_two_views
-        observation, completion_metadata = encode_two_views(surface, shape, case, back_case, texture_encoder,
-                                                   partial_stats, runtime, device)
-    texture_encoder.to("cpu"); torch.cuda.empty_cache()
-    from supratex.pipelines.observation_guided_completion import build_completion_model, sample_material_latents
-    state = load_completion_state_dict(checkpoint_path, torch_module=torch)
-    model = build_completion_model(config, state, assign_weights=True).to(device).eval()
-    del state
-    shape_condition = shape.replace(feats=(shape.feats - torch.as_tensor(dataset["shape_slat_normalization"]["mean"], device=device)[None]) / torch.as_tensor(dataset["shape_slat_normalization"]["std"], device=device)[None])
-    noise = shape.replace(feats=torch.randn((shape.coords.shape[0], 32), generator=torch.Generator(device=device).manual_seed(int(seed)), device=device))
-    # Cache fixed observation work within this sample only. Retain ample room
-    # for attention activations; low-memory devices keep the uncached path.
-    cache_bytes = 2 * (len(model.blocks) + len(model.refiners)) * observation.feats.shape[0] * model.model_channels * 2
-    free_bytes, _ = torch.cuda.mem_get_info(noise.feats.device)
-    use_cache = free_bytes >= cache_bytes * 1.25 + 8 * 1024 ** 3
-    print(f"Observation cache: {'enabled' if use_cache else 'disabled (memory headroom)'}", flush=True)
-    sampled = sample_material_latents(model, noise, concat_cond=shape_condition, partial_z_obs=observation, steps=25, rescale_t=3., sigma_min=1e-5, use_observation_cache=use_cache).samples
-    if not torch.equal(sampled.coords, noise.coords) or sampled.feats.shape != noise.feats.shape:
-        raise RuntimeError("material sampler changed sparse support or feature shape")
-    generated = shape.replace(feats=sampled.feats.float() * torch.as_tensor(dataset["pbr_slat_normalization"]["std"], device=device)[None] + torch.as_tensor(dataset["pbr_slat_normalization"]["mean"], device=device)[None])
-    model.to("cpu"); torch.cuda.empty_cache()
-    shape_stem, material_stem = _stem(resolved(dataset["pretrained_shape_slat_dec"]), "shape decoder"), _stem(resolved(dataset["pretrained_pbr_slat_dec"]), "material decoder")
-    shape_decoder, material_decoder = _load_vae(models, shape_stem).to(device).eval(), _load_vae(models, material_stem).to(device).eval()
-    shape_decoder.set_resolution(RESOLUTION)
-    with torch.no_grad(): _, guide = shape_decoder(shape, return_subs=True); decoded = material_decoder(generated, guide_subs=guide) * .5 + .5
-    if decoded.feats.shape[1] != 6: raise RuntimeError("material decoder must emit six PBR channels")
-    representation = runtime["MeshWithVoxel"](case["vertices"].to(device), case["faces"].to(device), [-.5, -.5, -.5], 1. / RESOLUTION, decoded.coords[:, 1:].int(), decoded.feats.float().clamp(0, 1), torch.Size([1, 6, RESOLUTION, RESOLUTION, RESOLUTION]), layout=LAYOUT)
-    _export(Path(output), representation, texture_size, decimation_target, texture_format, runtime, gutter=gutter)
-    return completion_metadata
+                                        texture_format=texture_format, gutter=gutter, options=options)
+    from .export_overlap import ExportOverlap
+    with ExportOverlap(case, options) as export_job:
+        shape_encoder = _load_vae(models, _stem(ckpts / "shape_enc_next_dc_f16c32_fp16", "shape encoder")).to(device).eval()
+        texture_encoder = _load_vae(models, _stem(ckpts / "tex_enc_next_dc_f16c32_fp16", "material encoder")).to(device).eval()
+        external, projection = _camera(case["camera"], device, torch, runtime["utils3d"])
+        shape, surface = _shape(case["vertices"], case["faces"], shape_encoder, runtime, device, options=options)
+        if not options.runtime.gpu_resident:
+            shape_encoder.to("cpu"); torch.cuda.empty_cache()
+        if back_case is None:
+            observation, completion_metadata = _partial(surface, shape, case, external, projection, texture_encoder, partial_stats, runtime, device, options=options)
+        else:
+            from .dual_view import encode_two_views
+            observation, completion_metadata = encode_two_views(surface, shape, case, back_case, texture_encoder,
+                                                       partial_stats, runtime, device)
+        if not options.runtime.gpu_resident:
+            texture_encoder.to("cpu"); torch.cuda.empty_cache()
+        from supratex.pipelines.observation_guided_completion import build_completion_model, sample_material_latents
+        state = load_completion_state_dict(checkpoint_path, torch_module=torch)
+        model = build_completion_model(config, state, assign_weights=True).to(device).eval()
+        model.resolution = RESOLUTION // 16
+        del state
+        shape_condition = shape.replace(feats=(shape.feats - torch.as_tensor(dataset["shape_slat_normalization"]["mean"], device=device)[None]) / torch.as_tensor(dataset["shape_slat_normalization"]["std"], device=device)[None])
+        noise = shape.replace(feats=torch.randn((shape.coords.shape[0], 32), generator=torch.Generator(device=device).manual_seed(int(seed)), device=device))
+        # Cache fixed observation work within this sample only. Retain ample room
+        # for attention activations; low-memory devices keep the uncached path.
+        cache_bytes = 2 * (len(model.blocks) + len(model.refiners)) * observation.feats.shape[0] * model.model_channels * 2
+        free_bytes, _ = torch.cuda.mem_get_info(noise.feats.device)
+        use_cache = free_bytes >= cache_bytes * 1.25 + 8 * 1024 ** 3
+        print(f"Observation cache: {'enabled' if use_cache else 'disabled (memory headroom)'}", flush=True)
+        sampled = sample_material_latents(model, noise, concat_cond=shape_condition, partial_z_obs=observation, steps=options.completion.steps, rescale_t=3., sigma_min=1e-5, use_observation_cache=use_cache).samples
+        if not torch.equal(sampled.coords, noise.coords) or sampled.feats.shape != noise.feats.shape:
+            raise RuntimeError("material sampler changed sparse support or feature shape")
+        generated = shape.replace(feats=sampled.feats.float() * torch.as_tensor(dataset["pbr_slat_normalization"]["std"], device=device)[None] + torch.as_tensor(dataset["pbr_slat_normalization"]["mean"], device=device)[None])
+        if not options.runtime.gpu_resident:
+            model.to("cpu"); torch.cuda.empty_cache()
+        shape_stem, material_stem = _stem(resolved(dataset["pretrained_shape_slat_dec"]), "shape decoder"), _stem(resolved(dataset["pretrained_pbr_slat_dec"]), "material decoder")
+        shape_decoder, material_decoder = _load_vae(models, shape_stem).to(device).eval(), _load_vae(models, material_stem).to(device).eval()
+        shape_decoder.set_resolution(RESOLUTION)
+        with torch.no_grad(): _, guide = shape_decoder(shape, return_subs=True, **({'return_mesh': False} if options.optimization == 'sprint' else {})); decoded = material_decoder(generated, guide_subs=guide) * .5 + .5
+        if decoded.feats.shape[1] != 6: raise RuntimeError("material decoder must emit six PBR channels")
+        representation = runtime["MeshWithVoxel"](case["vertices"].to(device), case["faces"].to(device), [-.5, -.5, -.5], 1. / RESOLUTION, decoded.coords[:, 1:].int(), decoded.feats.float().clamp(0, 1), torch.Size([1, 6, RESOLUTION, RESOLUTION, RESOLUTION]), layout=LAYOUT)
+        if export_job.enabled:
+            export_job.write(representation, output, gutter)
+        else:
+            _export(Path(output), representation, texture_size, decimation_target, texture_format, runtime, gutter=gutter, options=options)
+        completion_metadata["voxelizer"] = voxelizer.status()
+        return completion_metadata
 
 
 def _require_reprojection_atlas(texture_size: int, texture_format: str) -> None:
@@ -566,7 +625,30 @@ def _publish(final: Path, output: Path, tag: str) -> None:
     try:
         with temporary.open("xb") as target, final.open("rb") as source:
             shutil.copyfileobj(source, target)
-        os.link(temporary, output)
+        try:
+            os.link(temporary, output)
+        except OSError as error:
+            # Some shared filesystems do not implement hard links. Keep the
+            # no-overwrite contract; API consumers read only after completion.
+            import errno
+            if error.errno not in {errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOSYS}:
+                raise
+            created = None
+            try:
+                with output.open("xb") as target, temporary.open("rb") as source:
+                    created = os.fstat(target.fileno())
+                    shutil.copyfileobj(source, target)
+                    target.flush()
+                    os.fsync(target.fileno())
+            except BaseException:
+                if created is not None:
+                    try:
+                        current = output.stat()
+                        if (current.st_dev, current.st_ino) == (created.st_dev, created.st_ino):
+                            output.unlink()
+                    except FileNotFoundError:
+                        pass
+                raise
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -591,6 +673,24 @@ def _publish_unrefined(native: Path, output: Path, gutter: bool, error: Exceptio
         _publish(padded, output, "unrefined")
 
 
+def _stage_refine_observation(prepared_case, destination):
+    """Persist only small observation maps required by the existing refine workers.
+
+    Geometry, depth admission and completion continue using the original arrays.
+    No mesh/voxel tensor file roundtrip is introduced.
+    """
+    from PIL import Image
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=False)
+    for key, name, mode in (("rgba", "condition_rgba.png", "RGBA"),
+                            ("albedo", "albedo.png", "RGB"), ("mra", "mra.png", "RGB")):
+        Image.fromarray(prepared_case[key]).convert(mode).save(destination / name)
+    (destination / "camera.json").write_text(json.dumps(prepared_case["camera"]), encoding="utf-8")
+    # run_front_view derives condition_rgb by the same alpha premultiplication
+    # as the file frontend, and preserves the source RGBA/albedo/MRA bytes.
+    return destination
+
+
 def _run_front_reprojection(arguments: dict[str, Any], work_dir: str | Path | None) -> None:
     """Complete one view, then reproject its reference observation into the atlas."""
     from .dual_view import digest, write_json
@@ -613,10 +713,21 @@ def _run_front_reprojection(arguments: dict[str, Any], work_dir: str | Path | No
                "decimation_target": arguments["decimation_target"], "gutter": "continuous (reprojection)",
                "checkpoint": str(Path(arguments["checkpoint"]).expanduser().resolve()),
                "model_config": str(Path(arguments["model_config"]).expanduser().resolve())}
+    import time
+    started = time.perf_counter()
+    timings = {"transport": "unix_arrays" if arguments.get("prepared_case") is not None else "files"}
+    receipt["timing"] = timings
     write_json(work / "receipt.json", receipt)
     try:
+        if arguments.get("prepared_case") is not None:
+            source = _stage_refine_observation(arguments["prepared_case"], work / "observation")
+        timings["observation_handoff_seconds"] = time.perf_counter() - started
+        receipt["refine_input"] = str(source)
+        completion_started = time.perf_counter()
         native = work / "preds/mesh.glb"
         completion = _run_completion(**{**arguments, "input_dir": source, "output": native, "gutter": False})
+        timings["completion_export_seconds"] = time.perf_counter() - completion_started
+        cleanup_started = time.perf_counter()
         # Reprojection runs in separate CUDA workers; release cached blocks first.
         import gc
         import torch
@@ -625,6 +736,8 @@ def _run_front_reprojection(arguments: dict[str, Any], work_dir: str | Path | No
         receipt.update(stage="reprojection", native_mesh=str(native), native_mesh_sha256=digest(native))
         write_json(work / "receipt.json", receipt)
         from .reprojection import run_front_view
+        timings["pre_refine_cleanup_seconds"] = time.perf_counter() - cleanup_started
+        reprojection_started = time.perf_counter()
         try:
             keep = (completion or {}).get("observation_keep")
             if keep is None:
@@ -634,14 +747,20 @@ def _run_front_reprojection(arguments: dict[str, Any], work_dir: str | Path | No
                 receipt["reprojection_excluded_source_pixels"] = int((~keep).sum())
                 final = run_front_view(native, source, work / "reproject", keep=keep)
         except Exception as error:
+            timings["refine_seconds"] = time.perf_counter() - reprojection_started
             _publish_unrefined(native, output, arguments["gutter"], error)
+            timings["total_seconds"] = time.perf_counter() - started
             receipt.update(status="valid", stage="complete", refine="skipped",
                            refine_error=f"{type(error).__name__}: {error}", mesh=str(native),
                            gutter="export-time" if arguments["gutter"] else False,
                            output_sha256=digest(output))
             write_json(work / "receipt.json", receipt)
             return
+        timings["refine_seconds"] = time.perf_counter() - reprojection_started
+        publish_started = time.perf_counter()
         _publish(final, output, "reproject")
+        timings["publish_seconds"] = time.perf_counter() - publish_started
+        timings["total_seconds"] = time.perf_counter() - started
         receipt.update(status="valid", stage="complete", refine="applied", mesh=str(final),
                        output_sha256=digest(output))
         write_json(work / "receipt.json", receipt)
@@ -656,12 +775,14 @@ def run_completion(*, input_dir: str | Path, output: str | Path, model_config: s
                    device: str = "cuda", texture_size: int = 4096,
                    decimation_target: int = 500000, texture_format: str = "png", gutter: bool = False,
                    back_view_dir: str | Path | None = None, work_dir: str | Path | None = None,
-                   refine: bool = False, remove_floaters: bool = False) -> None:
+                   refine: bool = False, remove_floaters: bool = False, options=None, prepared_case=None) -> None:
     """Complete one view by default, optionally refining it, or publish a refined dual-view result."""
-    arguments = dict(input_dir=input_dir, output=output, model_config=model_config,
+    if prepared_case is not None and back_view_dir is not None:
+        raise ValueError("prepared arrays currently support single-view inference only")
+    arguments = dict(prepared_case=prepared_case, input_dir=input_dir, output=output, model_config=model_config,
                      checkpoint=checkpoint, trellis_root=trellis_root, seed=seed, device=device,
                      texture_size=texture_size, decimation_target=decimation_target,
-                     texture_format=texture_format, gutter=gutter, remove_floaters=remove_floaters)
+                     texture_format=texture_format, gutter=gutter, remove_floaters=remove_floaters, options=options or load_options())
     if back_view_dir is not None and any((Path(root) / "image_depth.npy").is_file()
                                          for root in (input_dir, back_view_dir)):
         raise ValueError("image_depth.npy consistency gating currently supports single-view completion only; "
@@ -696,7 +817,7 @@ def run_completion(*, input_dir: str | Path, output: str | Path, model_config: s
                "review_changed_since_preparation": back["review_changed_since_preparation"],
                "checkpoint": str(Path(checkpoint).expanduser().resolve()),
                "model_config": str(Path(model_config).expanduser().resolve()),
-               "seed": seed, "sampler": "Euler", "steps": 25,
+               "seed": seed, "sampler": "Euler", "steps": (options or load_options()).completion.steps,
                "decimation_target": decimation_target, "gutter": "continuous (reprojection)",
                "geometry_sha256": digest(front_root / "geometry.pt"),
                "cameras_sha256": digest(back_root / "cameras.json"),

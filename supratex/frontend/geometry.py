@@ -98,9 +98,9 @@ def _validate_inputs(package: Path, input_dir: Path) -> None:
 
 def run(package: Path, model_source: str | Path, input_dir: Path, output_dir: Path, *, seed: int = 42,
         initial_mesh_scale: float = 1.0, scale_search: bool = False, target_padding: int = 3, max_iterations: int = 2,
-        cuda_visible_devices: str | None = None,
+        cuda_visible_devices: str | None = None, inference_options=None,
         cache_dir: Path | None = None, revision: str | None = None,
-        local_files_only: bool = False) -> dict[str, str]:
+        local_files_only: bool = False, sparse_floater_policy: str | None = None) -> dict[str, str]:
     """Generate a final mesh using the adapter's bounded scale calibration.
 
     The external implementation runs in a separate interpreter so its package
@@ -130,6 +130,11 @@ def run(package: Path, model_source: str | Path, input_dir: Path, output_dir: Pa
                "--initial-mesh-scale", str(initial_mesh_scale), "--target-padding", str(target_padding),
                "--max-iterations", str(max_iterations), *(["--scale-search"] if scale_search else [])]
     environment = os.environ.copy()
+    if sparse_floater_policy is not None:
+        # The subprocess runner resolves its policy from this variable (validated there).
+        environment['SUPRATEX_SPARSE_FLOATER_POLICY'] = sparse_floater_policy
+    if inference_options is not None:
+        environment['SUPRA_TEX_INFERENCE_OPTIONS'] = json.dumps(inference_options.to_dict())
     source_root = Path(__file__).resolve().parents[2]
     environment["PYTHONPATH"] = os.pathsep.join((str(package), str(source_root))) + (os.pathsep + environment["PYTHONPATH"] if environment.get("PYTHONPATH") else "")
     if cuda_visible_devices is not None:

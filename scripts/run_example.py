@@ -106,7 +106,12 @@ def build_command(args: argparse.Namespace, extra: list[str], config: dict) -> t
     command = [sys.executable, str(ROOT / "infer.py"), "--input", str(image), "--output",
                str(args.output.expanduser().resolve()), "--material-backend", "qwen-image", "--local-files-only",
                "--attention", attention]
+    # With --cfg the YAML owns the export settings; passing manifest defaults here would
+    # count as explicit flags and silently override it. Flags in `extra` still win.
+    uses_cfg = any(value.split("=", 1)[0] == "--cfg" for value in extra)
     for key in ("seed", "texture_size", "decimation_target", "texture_format"):
+        if uses_cfg and key != "seed":
+            continue
         command.extend(("--" + key.replace("_", "-"), str(defaults[key])))
     if use_alpha:
         command.append("--use-input-alpha")

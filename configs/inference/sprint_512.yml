@@ -1,0 +1,28 @@
+# Sprint profile: 512 geometry / 512 material, 2K texture, 10K faces.
+# Use with: python infer.py --cfg configs/inference/sprint_512.yml ...
+# Needs the Sprint SS student: python scripts/download_sprint_student.py
+# The resident-service switches under runtime stay off for single-process infer.py.
+version: 1
+optimization: sprint
+geometry:
+  resolution: 512
+  ss_model: sprint_distilled
+  ss_steps: 4
+  shape_steps: 12
+  shape_hr_steps: 12  # unused at geometry <=512
+completion:
+  resolution: 512
+  steps: 12
+export:
+  texture_size: 2048
+  decimation_target: 10000
+  texture_format: png
+postprocess:
+  refine: false
+  remove_floaters: true
+runtime:
+  gpu_resident: false
+  overlap_export: false
+  ipc_arrays: false
+  ordered_cpu_voxel: true
+  voxel_backend: cuda

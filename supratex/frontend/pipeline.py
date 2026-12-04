@@ -109,10 +109,15 @@ def run(input_image: Path, output: Path, *, moge_model: str | Path,
         geometry_package: Path | None = None, geometry_model: str | Path | None = None,
         geometry_revision: str | None = None, geometry_initial_mesh_scale: float = 1.0,
         geometry_scale_search: bool = False, geometry_target_padding: int = 3, geometry_max_iterations: int = 2,
-        geometry_seed: int = 42, record_material_provenance: bool = False,
+        geometry_seed: int = 42, record_material_provenance: bool = False, inference_options=None,
         attention: str = "auto", low_vram: bool | None = None,
-        parallel_frontend: bool = False, export_image_depth: bool = True) -> dict[str, str]:
-    """Build the condition, canonical camera, and material-map handoff in one directory."""
+        parallel_frontend: bool = False, export_image_depth: bool = True, array_workers=None,
+        sparse_floater_policy: str | None = None):
+    """Build the condition, canonical camera, and material-map handoff in one directory.
+
+    ``sparse_floater_policy`` (off | tiny | position | position_or_tiny) is forwarded to the geometry stage;
+    ``None`` leaves the geometry stage on its own default (SUPRATEX_SPARSE_FLOATER_POLICY, else off).
+    """
     if record_material_provenance and firered_manifest is not None:
         raise ValueError("material provenance does not support a custom FireRed manifest; "
                          "omit it to bind the current condition and use matching prompts for both views")
@@ -160,6 +165,16 @@ def run(input_image: Path, output: Path, *, moge_model: str | Path,
         moge_model = Path(moge_model).expanduser()
     if rmbg_model is not None:
         rmbg_model = resolve_model_dir(rmbg_model, cache_dir=cache_dir, local_files_only=local_files_only)
+    if array_workers is not None:
+        if record_material_provenance or material_backend != 'qwen-image' or not parallel_frontend:
+            raise ValueError('array frontend requires single-view resident Qwen/geometry')
+        return _run_arrays(input_image, output, moge_model=moge_model, rmbg_model=rmbg_model,
+            device=device, use_input_alpha=use_input_alpha, moge_module=moge_module,
+            resolution_level=resolution_level, export_image_depth=export_image_depth,
+            workers=array_workers, options=inference_options, seed=geometry_seed,
+            initial_mesh_scale=geometry_initial_mesh_scale, scale_search=geometry_scale_search,
+            target_padding=geometry_target_padding, max_iterations=geometry_max_iterations,
+            sparse_floater_policy=sparse_floater_policy)
     output.mkdir(parents=True, exist_ok=True)
     estimator = RMBG2(rmbg_model, device=device) if rmbg_model else None
     try:
@@ -181,11 +196,12 @@ def run(input_image: Path, output: Path, *, moge_model: str | Path,
     if geometry_package is not None:
         def geometry_call() -> dict:
             return run_geometry(geometry_package, geometry_model, output, output / "geometry",
-                                seed=geometry_seed, initial_mesh_scale=geometry_initial_mesh_scale,
+                                inference_options=inference_options, seed=geometry_seed, initial_mesh_scale=geometry_initial_mesh_scale,
                                 scale_search=geometry_scale_search, target_padding=geometry_target_padding,
                                 max_iterations=geometry_max_iterations, cache_dir=cache_dir,
                                 revision=geometry_revision, local_files_only=local_files_only,
-                                cuda_visible_devices=gpus[0] if gpus else None)
+                                cuda_visible_devices=gpus[0] if gpus else None,
+                                sparse_floater_policy=sparse_floater_policy)
         if gpus:
             from concurrent.futures import ThreadPoolExecutor
             executor = ThreadPoolExecutor(max_workers=1)
@@ -297,3 +313,48 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+def _run_arrays(input_image, output, *, moge_model, rmbg_model, device, use_input_alpha,
+                moge_module, resolution_level, export_image_depth, workers, options, **geometry_args):
+    import numpy as np
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    started = time.perf_counter()
+    output.mkdir(parents=True, exist_ok=True)
+    estimator = RMBG2(rmbg_model, device=device) if rmbg_model else None
+    try:
+        rgba, rgb, source = prepare_image(input_image, output_dir=output,
+            use_input_alpha=use_input_alpha, background_model=estimator, return_images=True)
+    finally:
+        if estimator is not None: estimator.close()
+    prepared_at = time.perf_counter()
+    depth = {} if export_image_depth else None
+    camera = estimate(rgb, moge_model, moge_module, resolution_level, device, depth_result=depth)
+    camera['foreground_source'] = source
+    camera_at = time.perf_counter()
+    # Match the disk arm scheduling: both workers start after MoGe.
+    # Earlier material launch is a separate optimization, not hidden in transport.
+    prepared_input = {'rgb': np.asarray(rgb), 'camera': camera}
+    if geometry_args.get('sparse_floater_policy') in ('position', 'position_or_tiny'):
+        # Camera-aware floater policies need the source alpha; array transport writes no condition_rgba.png.
+        prepared_input['alpha'] = np.ascontiguousarray(np.asarray(rgba.convert('RGBA'))[..., 3])
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        geometry_future = pool.submit(workers['geometry'], dict(
+            input_dir=str(output), output_dir=str(output/'geometry'),
+            prepared_input=prepared_input,
+            inference_options=options.to_dict(), **geometry_args))
+        maps = workers['qwen']({'rgba': np.asarray(rgba), 'output': str(output/'material')})
+        material_at = time.perf_counter()
+        geometry = geometry_future.result()
+    finished = time.perf_counter()
+    receipt_path = output/'geometry_receipt.json'
+    receipt_path.write_text(json.dumps(geometry['receipt'], indent=2)+'\n')
+    prepared_case = dict(geometry=geometry['geometry'], camera=geometry['camera'],
+        rgba=np.asarray(rgba), albedo=maps['albedo'], mra=maps['mra'],
+        image_depth=depth['image_depth'] if depth is not None else None)
+    return {'prepared_case': prepared_case, 'geometry_receipt': str(receipt_path),
+            'foreground_source': source, 'material_backend': 'qwen-image', 'transport': 'unix_arrays',
+            'timing': dict(preprocess=prepared_at-started, camera=camera_at-prepared_at,
+                material_rpc=material_at-camera_at, workers_join=finished-camera_at,
+                frontend=finished-started)}

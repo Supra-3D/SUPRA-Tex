@@ -60,6 +60,61 @@ def to_glb(
     verbose: bool = False,
     use_tqdm: bool = False,
     low_vram: bool = False,
+    optimization: str = "none",
+    remesh_resolution: Optional[int] = None,
+):
+    arguments = dict(locals())
+    generator = _glb_steps(**arguments)
+    try:
+        next(generator)
+        return finish_glb(generator, attr_volume, coords)
+    finally:
+        generator.close()
+
+
+def prepare_glb(vertices, faces, **kwargs):
+    """Perform geometry-only export work; the caller owns and must close the iterator."""
+    generator = _glb_steps(vertices=vertices, faces=faces, attr_volume=None,
+                           coords=torch.empty((0, 3), dtype=torch.int32, device=vertices.device), **kwargs)
+    try:
+        next(generator)
+    except BaseException:
+        generator.close()
+        raise
+    return generator
+
+
+def finish_glb(generator, attr_volume, coords):
+    """Bake the completed volume into the exact prepared mesh and UV atlas."""
+    try:
+        generator.send((attr_volume, coords))
+    except StopIteration as result:
+        return result.value
+    raise RuntimeError("export generator yielded unexpectedly")
+
+def _glb_steps(
+    vertices: torch.Tensor,
+    faces: torch.Tensor,
+    attr_volume: torch.Tensor,
+    coords: torch.Tensor,
+    attr_layout: Dict[str, slice],
+    aabb: Union[list, tuple, np.ndarray, torch.Tensor],
+    voxel_size: Union[float, list, tuple, np.ndarray, torch.Tensor] = None,
+    grid_size: Union[int, list, tuple, np.ndarray, torch.Tensor] = None,
+    decimation_target: int = 1000000,
+    texture_size: int = 2048,
+    remesh: bool = False,
+    remesh_band: float = 1,
+    remesh_project: float = 0.9,
+    mesh_cluster_threshold_cone_half_angle_rad=np.radians(90.0),
+    mesh_cluster_refine_iterations=0,
+    mesh_cluster_global_iterations=1,
+    mesh_cluster_smooth_strength=1,
+    verbose: bool = False,
+    use_tqdm: bool = False,
+    low_vram: bool = False,
+    optimization: str = "none",
+    remesh_resolution: Optional[int] = None,
 ):
     """
     Convert an extracted mesh to a GLB file.
@@ -89,6 +144,8 @@ def to_glb(
             BVH/attribute-query intermediates without changing atlas resolution
     """
     # --- Input Normalization (AABB, Voxel Size, Grid Size) ---
+    from supratex.optimizations.adapters import sample_grid
+    sample = lambda *a, **kw: sample_grid(grid_sample_3d, optimization, *a, **kw)
     normalization_device = 'cuda' if low_vram else coords.device
     if isinstance(aabb, (list, tuple)):
         aabb = np.array(aabb)
@@ -140,7 +197,8 @@ def to_glb(
     faces = faces.cuda()
     
     # Initialize CUDA mesh handler
-    mesh = cumesh.CuMesh()
+    from supratex.optimizations.adapters import mesh_factory, simplify_mesh, unwrap_mesh, texture_maps, sample_grid
+    mesh = mesh_factory(cumesh, optimization)
     mesh.init(vertices, faces)
     
     # --- Initial Mesh Cleaning ---
@@ -171,7 +229,7 @@ def to_glb(
     # --- Branch 1: Standard Pipeline (Simplification & Cleaning) ---
     if not remesh:
         # Step 1: Aggressive simplification (3x target)
-        mesh.simplify(decimation_target * 3, verbose=verbose)
+        simplify_mesh(mesh, decimation_target * 3, optimization, verbose=verbose)
         if verbose:
             print(f"After inital simplification: {mesh.num_vertices} vertices, {mesh.num_faces} faces")
         
@@ -184,7 +242,7 @@ def to_glb(
             print(f"After initial cleanup: {mesh.num_vertices} vertices, {mesh.num_faces} faces")
             
         # Step 3: Final simplification to target count
-        mesh.simplify(decimation_target, verbose=verbose)
+        simplify_mesh(mesh, decimation_target, optimization, verbose=verbose)
         if verbose:
             print(f"After final simplification: {mesh.num_vertices} vertices, {mesh.num_faces} faces")
         
@@ -203,7 +261,9 @@ def to_glb(
     else:
         center = aabb.mean(dim=0)
         scale = (aabb[1] - aabb[0]).max().item()
-        resolution = grid_size.max().item()
+        if remesh_resolution is not None and (type(remesh_resolution) is not int or remesh_resolution <= 0):
+            raise ValueError('remesh_resolution must be a positive integer or None')
+        resolution = grid_size.max().item() if remesh_resolution is None else remesh_resolution
         
         # Perform Dual Contouring remeshing (rebuilds topology)
         mesh.init(*cumesh.remeshing.remesh_narrow_band_dc(
@@ -220,7 +280,7 @@ def to_glb(
             print(f"After remeshing: {mesh.num_vertices} vertices, {mesh.num_faces} faces")
         
         # Simplify and clean the remeshed result (similar logic to above)
-        mesh.simplify(decimation_target, verbose=verbose)
+        simplify_mesh(mesh, decimation_target, optimization, verbose=verbose)
         if verbose:
             print(f"After simplifying: {mesh.num_vertices} vertices, {mesh.num_faces} faces")
     
@@ -236,7 +296,7 @@ def to_glb(
     if verbose:
         print("Parameterizing new mesh...")
     
-    out_vertices, out_faces, out_uvs, out_vmaps = mesh.uv_unwrap(
+    out_vertices, out_faces, out_uvs, out_vmaps = unwrap_mesh(mesh, texture_size, optimization,
         compute_charts_kwargs={
             "threshold_cone_half_angle_rad": mesh_cluster_threshold_cone_half_angle_rad,
             "refine_iterations": mesh_cluster_refine_iterations,
@@ -261,6 +321,7 @@ def to_glb(
     if verbose:
         print("Done")
     
+    attr_volume, coords = yield None
     # --- Texture Baking (Attribute Sampling) ---
     if use_tqdm:
         pbar.set_description("Sampling attributes")
@@ -311,7 +372,7 @@ def to_glb(
         orig_tri_verts = vertices[faces[face_id.long()]] # (N_new, 3, 3)
         valid_pos = (orig_tri_verts * uvw.unsqueeze(-1)).sum(dim=1)
         attrs = torch.zeros(texture_size, texture_size, attr_volume.shape[1], device='cuda')
-        attrs[mask] = grid_sample_3d(
+        attrs[mask] = sample(
             attr_volume,
             torch.cat([torch.zeros_like(coords[:, :1]), coords], dim=-1),
             shape=torch.Size([1, attr_volume.shape[1], *grid_size.tolist()]),
@@ -329,7 +390,7 @@ def to_glb(
     if verbose:
         print("Finalizing mesh...", end='', flush=True)
     
-    base_color, metallic, roughness, alpha = prepare_texture_maps(attrs, mask, attr_layout)
+    base_color, metallic, roughness, alpha = texture_maps(attrs, mask, attr_layout, optimization)
     alpha_mode = 'OPAQUE'
 
     # Create PBR material

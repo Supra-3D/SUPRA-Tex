@@ -5,6 +5,8 @@ dataset, scheduler, or training dependency.
 """
 from __future__ import annotations
 
+from supratex.inference_options import load_options
+
 import math
 from typing import Any
 
@@ -17,8 +19,11 @@ RESOLUTION = 1024
 LATENT_RESOLUTION = 64
 
 
-def build_occupancy_index(coords: torch.Tensor) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def build_occupancy_index(coords: torch.Tensor, options=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return an exact packed occupancy bitset and sorted row map."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     values = coords.detach().cpu().numpy().astype(np.int64, copy=False)
     if values.ndim != 2 or values.shape[1] != 3:
         raise ValueError("surface coordinates must have shape [N,3]")
@@ -188,7 +193,7 @@ GRAZING_COS = 0.0
 
 def _admitted_pixels(depth: np.ndarray, missed: np.ndarray, focal: tuple[float, float], depth_edge_rtol: float,
                      silhouette_margin: int = SILHOUETTE_MARGIN, grazing_cos: float = GRAZING_COS,
-                     stats: dict | None = None) -> np.ndarray:
+                     stats: dict | None = None, options=None) -> np.ndarray:
     """Return pixels whose first-hit depth is a reliable observation.
 
     ``depth`` is the first-hit view depth (NaN without a trusted hit) and
@@ -200,6 +205,9 @@ def _admitted_pixels(depth: np.ndarray, missed: np.ndarray, focal: tuple[float, 
     (cosine below ``grazing_cos``, from the screen-space depth slope), where one
     pixel stretches over a large surface area.
     """
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     import torch.nn.functional as F
 
     masked = torch.from_numpy(depth)
@@ -236,16 +244,19 @@ def _admitted_pixels(depth: np.ndarray, missed: np.ndarray, focal: tuple[float, 
 
 def pixel_first_occupied(camera: dict[str, Any], occupancy: np.ndarray, trusted: torch.Tensor, depth_edge_rtol: float = 0.04,
                          stats: dict | None = None, image_depth: np.ndarray | None = None,
-                         depth_gate_out: dict | None = None) -> torch.Tensor:
+                         depth_gate_out: dict | None = None, options=None) -> torch.Tensor:
     """Map trusted pixels to first occupied cells, optionally excluding depth conflicts.
 
     With image depth, ``depth_gate_out['keep_mask']`` contains only the depth
     gate's keep mask for material sampling and reprojection. Alpha and geometry
     admission remain separate. Diagnostics are written to ``stats['image_depth']``.
     """
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     if "extrinsic" in camera:
         return pixel_first_occupied_cv(camera, occupancy, trusted, depth_edge_rtol, stats=stats,
-                                       image_depth=image_depth, depth_gate_out=depth_gate_out)
+                                       image_depth=image_depth, depth_gate_out=depth_gate_out, options=options)
     if trusted.shape != (RESOLUTION, RESOLUTION):
         raise ValueError("trusted alpha mask must be 1024 by 1024")
     if "camera_angle_x" not in camera or "distance" not in camera:
@@ -267,11 +278,11 @@ def pixel_first_occupied(camera: dict[str, Any], occupancy: np.ndarray, trusted:
     depth[y[hit_mask], x[hit_mask]] = hit_depth.astype(np.float32)
     missed = np.zeros((RESOLUTION, RESOLUTION), dtype=bool)
     missed[y[~hit_mask], x[~hit_mask]] = True
-    admitted = _admitted_pixels(depth, missed, (focal, focal), depth_edge_rtol, stats=stats)
+    admitted = _admitted_pixels(depth, missed, (focal, focal), depth_edge_rtol, stats=stats, options=options)
     retained = hit_mask.copy()
     retained[hit_mask] &= admitted[y[hit_mask], x[hit_mask]]
     if image_depth is not None:
-        mismatch = _image_depth_mask(camera, occupancy, image_depth, stats, depth_gate_out)
+        mismatch = _image_depth_mask(camera, occupancy, image_depth, stats, depth_gate_out, options=options)
         rejected = retained & mismatch[y, x]
         retained &= ~mismatch[y, x]
         if stats is not None:
@@ -283,8 +294,11 @@ def pixel_first_occupied(camera: dict[str, Any], occupancy: np.ndarray, trusted:
     return torch.from_numpy(np.stack((keys // (RESOLUTION * RESOLUTION), (keys // RESOLUTION) % RESOLUTION, keys % RESOLUTION), axis=1).astype(np.int32))
 
 
-def camera_rays(camera: dict[str, Any], ys: np.ndarray, xs: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def camera_rays(camera: dict[str, Any], ys: np.ndarray, xs: np.ndarray, options=None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Build pixel-center rays from a complete OpenCV world-to-camera pose."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     extrinsic = np.asarray(camera["extrinsic"], dtype=np.float64)
     intrinsic = np.asarray(camera.get("projection_intrinsic", camera.get("intrinsic")), dtype=np.float64)
     if extrinsic.shape != (4, 4) or intrinsic.shape != (3, 3):
@@ -307,17 +321,20 @@ def camera_rays(camera: dict[str, Any], ys: np.ndarray, xs: np.ndarray) -> tuple
     return eye, directions, rotation
 
 
-def first_hit_depth(camera: dict[str, Any], occupancy: np.ndarray) -> np.ndarray:
+def first_hit_depth(camera: dict[str, Any], occupancy: np.ndarray, options=None) -> np.ndarray:
     """Return full-grid first-hit camera-z for canonical and complete CV cameras.
 
     The canonical camera looks down world -z; its positive view depth is
     ``eye_z - world_z``. CV cameras instead use the z component after their
     world-to-camera rotation. Neither convention uses Euclidean ray length.
     """
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     ys, xs = np.mgrid[0:RESOLUTION, 0:RESOLUTION]
     ys, xs = ys.ravel(), xs.ravel()
     if "extrinsic" in camera:
-        eye, directions, rotation = camera_rays(camera, ys, xs)
+        eye, directions, rotation = camera_rays(camera, ys, xs, options=options)
     else:
         angle = float(camera["camera_angle_x"])
         distance = float(camera["distance"]) * float(camera.get("mesh_scale", 1.0))
@@ -342,11 +359,17 @@ def first_hit_depth(camera: dict[str, Any], occupancy: np.ndarray) -> np.ndarray
 
 
 def _image_depth_mask(camera: dict[str, Any], occupancy: np.ndarray, image_depth: np.ndarray,
-                      stats: dict | None, depth_gate_out: dict | None) -> np.ndarray:
+                      stats: dict | None, depth_gate_out: dict | None, options=None) -> np.ndarray:
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     if np.asarray(image_depth).shape != (RESOLUTION, RESOLUTION):
         raise ValueError("image depth must be an observation-resolution map")
     diagnostic: dict[str, Any] = {}
-    mismatch = image_depth_disagreement(first_hit_depth(camera, occupancy), image_depth, stats=diagnostic)
+    depth_check = image_depth_disagreement
+    if options.optimization == 'sprint':
+        from supratex.optimizations.fast_depth import image_depth_disagreement as depth_check
+    mismatch = depth_check(first_hit_depth(camera, occupancy, options=options), image_depth, stats=diagnostic)
     if stats is not None:
         stats["image_depth"] = diagnostic
     if depth_gate_out is not None:
@@ -354,12 +377,15 @@ def _image_depth_mask(camera: dict[str, Any], occupancy: np.ndarray, image_depth
     return mismatch
 
 
-def pixel_hits_cv(camera: dict[str, Any], occupancy: np.ndarray, mask: np.ndarray) -> np.ndarray:
+def pixel_hits_cv(camera: dict[str, Any], occupancy: np.ndarray, mask: np.ndarray, options=None) -> np.ndarray:
     """Return the raw first-hit silhouette, without trusted-mask depth filtering."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     if mask.shape != (RESOLUTION, RESOLUTION) or mask.dtype != np.bool_:
         raise ValueError("DDA pixel mask must be a boolean observation-resolution image")
     ys, xs = np.nonzero(mask)
-    eye, directions, _ = camera_rays(camera, ys, xs)
+    eye, directions, _ = camera_rays(camera, ys, xs, options=options)
     _, reasons, _ = _dda_batch_kernel()(eye, directions, occupancy, -.5, .5, RESOLUTION)
     hits = np.zeros_like(mask)
     hits[ys[reasons == 0], xs[reasons == 0]] = True
@@ -368,8 +394,11 @@ def pixel_hits_cv(camera: dict[str, Any], occupancy: np.ndarray, mask: np.ndarra
 
 def pixel_first_occupied_cv(camera: dict[str, Any], occupancy: np.ndarray, trusted: torch.Tensor,
                             depth_edge_rtol: float = .04, stats: dict | None = None,
-                            image_depth: np.ndarray | None = None, depth_gate_out: dict | None = None) -> torch.Tensor:
+                            image_depth: np.ndarray | None = None, depth_gate_out: dict | None = None, options=None) -> torch.Tensor:
     """Apply the production first-hit admission rules to a full CV camera."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     if trusted.shape != (RESOLUTION, RESOLUTION) or trusted.dtype != torch.bool:
         raise ValueError("trusted alpha must be a boolean observation-resolution image")
     if not math.isfinite(depth_edge_rtol) or depth_edge_rtol < 0:
@@ -377,7 +406,7 @@ def pixel_first_occupied_cv(camera: dict[str, Any], occupancy: np.ndarray, trust
     ys, xs = np.nonzero(trusted.detach().cpu().numpy())
     if not ys.size:
         raise RuntimeError("trusted alpha gate leaves no camera rays")
-    eye, directions, rotation = camera_rays(camera, ys, xs)
+    eye, directions, rotation = camera_rays(camera, ys, xs, options=options)
     owners, reasons, _ = _dda_batch_kernel()(eye, directions, occupancy, -.5, .5, RESOLUTION)
     hits = reasons == 0
     if not hits.any():
@@ -392,9 +421,9 @@ def pixel_first_occupied_cv(camera: dict[str, Any], occupancy: np.ndarray, trust
     missed[ys[~hits], xs[~hits]] = True
     intrinsic = np.asarray(camera.get("projection_intrinsic", camera.get("intrinsic")), dtype=np.float64)
     focal = (float(intrinsic[0, 0]) * RESOLUTION, float(intrinsic[1, 1]) * RESOLUTION)
-    retained = hits & _admitted_pixels(depth, missed, focal, depth_edge_rtol, stats=stats)[ys, xs]
+    retained = hits & _admitted_pixels(depth, missed, focal, depth_edge_rtol, stats=stats, options=options)[ys, xs]
     if image_depth is not None:
-        mismatch = _image_depth_mask(camera, occupancy, image_depth, stats, depth_gate_out)
+        mismatch = _image_depth_mask(camera, occupancy, image_depth, stats, depth_gate_out, options=options)
         rejected = retained & mismatch[ys, xs]
         retained &= ~mismatch[ys, xs]
         if stats is not None:
@@ -408,7 +437,10 @@ def pixel_first_occupied_cv(camera: dict[str, Any], occupancy: np.ndarray, trust
                                       keys % RESOLUTION), axis=1).astype(np.int32))
 
 
-def owner_rows(coords: torch.Tensor, owners: torch.Tensor, ordered: np.ndarray, order: np.ndarray) -> torch.Tensor:
+def owner_rows(coords: torch.Tensor, owners: torch.Tensor, ordered: np.ndarray, order: np.ndarray, options=None) -> torch.Tensor:
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     values = owners.cpu().numpy().astype(np.int64, copy=False)
     keys = (values[:, 0] * RESOLUTION + values[:, 1]) * RESOLUTION + values[:, 2]
     positions = np.searchsorted(ordered, keys)
@@ -420,8 +452,11 @@ def owner_rows(coords: torch.Tensor, owners: torch.Tensor, ordered: np.ndarray, 
     return result
 
 
-def boundary_distance_to_unobserved(surface_counts: torch.Tensor, observed_counts: torch.Tensor) -> torch.Tensor:
+def boundary_distance_to_unobserved(surface_counts: torch.Tensor, observed_counts: torch.Tensor, options=None) -> torch.Tensor:
     """Exact sparse six-neighbour distance used by the observation message."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     active = (surface_counts > 0).reshape(LATENT_RESOLUTION, LATENT_RESOLUTION, LATENT_RESOLUTION)
     observed = (observed_counts > 0).reshape_as(active)
     distance = torch.full(active.shape, -1, dtype=torch.int16, device=active.device)
@@ -441,8 +476,11 @@ def boundary_distance_to_unobserved(surface_counts: torch.Tensor, observed_count
     return distance.reshape(-1)
 
 
-def encode_partial(encoder: Any, coords: torch.Tensor, visible: torch.Tensor, rgb: torch.Tensor, mra: torch.Tensor, shape_coords: torch.Tensor, normalization: dict[str, Any], sparse: Any, device: str) -> Any:
+def encode_partial(encoder: Any, coords: torch.Tensor, visible: torch.Tensor, rgb: torch.Tensor, mra: torch.Tensor, shape_coords: torch.Tensor, normalization: dict[str, Any], sparse: Any, device: str, options=None) -> Any:
     """Encode visible PBR rows into the frozen 34-channel observation message."""
+    options = options or load_options()
+    RESOLUTION = options.completion.resolution
+    LATENT_RESOLUTION = RESOLUTION // 16
     selected = coords[visible]
     features = torch.cat((rgb[visible], mra[visible]), dim=1).clamp(0, 1).float() * 2.0 - 1.0
     encoded = encoder(sparse.SparseTensor(features, torch.cat((torch.zeros_like(selected[:, :1]), selected), dim=1).int()), sample_posterior=False)
@@ -472,7 +510,7 @@ def encode_partial(encoder: Any, coords: torch.Tensor, visible: torch.Tensor, rg
     positions = torch.searchsorted(sorted_shape, latent_keys)
     if bool((positions >= sorted_shape.shape[0]).any()) or not torch.equal(sorted_shape[positions], latent_keys):
         raise RuntimeError("encoded observation support is not a subset of full material support")
-    boundary = boundary_distance_to_unobserved(all_counts, observed_counts)[latent_keys].to(dtype=coverage.dtype).unsqueeze(1)
+    boundary = boundary_distance_to_unobserved(all_counts, observed_counts, options=options)[latent_keys].to(dtype=coverage.dtype).unsqueeze(1)
     if bool((boundary == 0).any()) or bool((boundary < -1).any()):
         raise RuntimeError("invalid observed material boundary distance")
     mean = torch.as_tensor(normalization["mean"], dtype=raw.dtype, device=device).reshape(1, 32)

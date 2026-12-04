@@ -1,0 +1,12 @@
+{
+  "fast_depth.py": "1fa54f9ceaec33f534a547448946fdfffd4ee884e3688283d6e6237958c5902b",
+  "exact_median.py": "e04c5e56e957a35de3db64fe76697a019da57f6a024f863303226d2c8494ffe7",
+  "condition_cache.py": "80ee12822a7b742da57a77399718d353772110e56de93c7c16de394c36ebe58c",
+  "sprint_conditioning.py": "7a0965ebcde2a7bcb299ef32b87f91f54e0cb000b4590d95d7cdcd3678c34914",
+  "sprint_graph.py": "bada3bd00ee9200a8004e1394438e0ed262b3c300fffed4080b56004ea10f610",
+  "sprint_uv.py": "06dc923afd866650eaca050b1ae80f0c6de8f99c03b0139c546da44ee87341e7",
+  "sprint_bake.py": "8f3597d31d994f8697d12e7a236aa9dbefa354d2d85047b54d9f1443ed95e258",
+  "sprint_glb.py": "4b2ca6af421c1ccee052194f3ad3627b377f80dc998b6ce3aee748b4415bfd98",
+  "SPRINT3D_LICENSE": "5ef1cf8b7fee159e77438342132177fd940534ec1baa539434bfda2586038151",
+  "SPRINT3D_NOTICE": "bfe68b312d01715f44091c970cf9186045bdbab0686c35f2fafdbb7ee535d254"
+}

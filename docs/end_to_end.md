@@ -92,6 +92,58 @@ fixed mesh scale (`--geometry-initial-mesh-scale 1.0`) by default;
 [frontend](frontend.md) for material formats. `--parallel-frontend` runs the
 geometry and Qwen material stages concurrently on the first two visible GPUs.
 
+## Fast inference profiles
+
+`--cfg <yaml>` loads every inference setting from one file. Flags you pass on
+the command line still take precedence over the file. Without `--cfg`,
+inference uses the defaults described above.
+
+```bash
+python scripts/download_sprint_student.py   # once: Sprint3D SS student, ~1.3 GB
+python scripts/run_example.py --input path/to/image.png --output outputs/fast_512.glb \
+  --cfg configs/inference/sprint_512.yml
+# or, from a model release:
+python infer.py --pipeline supra3d/supra-tex --cfg configs/inference/sprint_512.yml \
+  --input path/to/image.png --output outputs/fast_512.glb
+```
+
+With `--cfg`, `scripts/run_example.py` leaves texture size, face target, and
+texture format to the YAML instead of the prepared `models.json` defaults.
+
+| Config | Geometry / material | Texture | Notes |
+|---|---|---|---|
+| `configs/inference/sprint_512.yml` | 512 / 512 | 2K PNG | skips the HR shape stage |
+| `configs/inference/sprint_g512_m1024.yml` | 512 / 1024 | 4K PNG | 1024 material at 512-geometry cost |
+| `configs/inference/sprint_1024.yml` | 1024 / 1024 | 4K PNG | adds 12 HR shape steps |
+
+All three profiles were tested end to end on an RTX 3090 24 GB, where CPU
+offload is enabled automatically. All three use `optimization: sprint`, 4 sparse-structure steps, 12 shape steps,
+12 completion steps, 10K faces, no refinement, and floater removal. The main
+fields are:
+
+- `optimization: sprint` turns on the Sprint3D speed-ups: a distilled 4-step
+  sparse-structure student, shared image conditioning, CUDA graphs, a GPU UV
+  atlas, and a leaner GLB writer. `none` keeps the original code path.
+- `geometry.resolution` and `completion.resolution` set the geometry and
+  material grids independently. `export.remesh_resolution` remeshes at the
+  geometry resolution when they differ.
+- `runtime.voxel_backend: cuda` uses the prebuilt CUDA O-Voxel extension in
+  `deployment/cuda_ovoxel/`. It is validated for PyTorch 2.6 / CUDA 12.4 on
+  sm_80 (A100/A800) only. On anything else, inference falls back to the CPU
+  voxelizer and records why. GPU and CPU results are close but not identical.
+- `runtime.gpu_resident`, `overlap_export`, and `ipc_arrays` apply to the
+  [three-GPU resident service](service.md) only, so they stay `false` for `infer.py`.
+  For the fastest repeated generation, use that service.
+
+Each run writes `effective_config.json` and `pipeline_timing.json` next to the
+output. Sprint also benefits from the optional `fastpixal3d_cumesh` mesh
+simplifier. When that package is not installed, the stock CuMesh is used.
+Set `SUPRA_TEX_ASSET_ROOT` to load the voxelizer binaries and the student from
+another directory with the same layout.
+
+The Sprint3D student weights are released under CC BY-NC 4.0, so they are for
+non-commercial use only.
+
 ## Explicit model paths
 
 To use the default prepared layout without `--pipeline` or the launcher:

@@ -1,0 +1,8 @@
+{
+  "source": "Sprint3D source snapshot from experiments/sprint3d_compare_20261115/source/src/fastpixal3d/students",
+  "files": {
+    "lora.py": "b3f615ddb0a76f705893fe502161916dea31d8561cb940a0e5d6bab582bc6b4f",
+    "load.py": "b9c6936772513e4fea6b9c18ef44a31050e41a1bcdf2de96a4e4f185f9de1b40"
+  },
+  "scope": "SS structure only; no Shape or texture student loaded; Euler update implemented in ss_student.py"
+}

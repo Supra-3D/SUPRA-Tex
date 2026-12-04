@@ -1,0 +1,33 @@
+# Service profile "1024_faces500k" for serve.py (see profiles.yml).
+# SS is the released Sprint3D trajectory-distilled student, not a 4-step teacher.
+{
+  "version": 1,
+  "optimization": "sprint",
+  "geometry": {
+    "resolution": 1024,
+    "ss_steps": 4,
+    "ss_model": "sprint_distilled",
+    "shape_steps": 12,
+    "shape_hr_steps": 12
+  },
+  "completion": {
+    "resolution": 1024,
+    "steps": 12
+  },
+  "export": {
+    "texture_size": 4096,
+    "decimation_target": 500000,
+    "texture_format": "png"
+  },
+  "postprocess": {
+    "refine": false,
+    "remove_floaters": true
+  },
+  "runtime": {
+    "gpu_resident": true,
+    "overlap_export": true,
+    "ipc_arrays": true,
+    "ordered_cpu_voxel": true,
+    "voxel_backend": "cuda"
+  }
+}

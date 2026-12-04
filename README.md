@@ -52,6 +52,13 @@ Learn more on the [project page](https://supra-3d.github.io/supratex/), or try t
 
 ## Release Notes
 
+- ⚡ **[2026-12-04]** Faster inference. With all speed-ups enabled on A100 GPUs, a **512** model takes as little as **7–8 s** and a **1024** model about **18.55 s** (median). These times come from the three-GPU resident service (`python serve.py`, see [service](docs/service.md)) with models already loaded and warmed up. The single-process route (`infer.py` / `scripts/run_example.py`, default and all Sprint profiles) is also tested end to end on an RTX 3090 24 GB with CPU offload. What's new ([usage](docs/end_to_end.md#fast-inference-profiles)):
+  - `infer.py --cfg <yaml>` loads all inference settings from one YAML file: geometry and material resolution, sampling steps, texture size, face count, and runtime switches. Flags given on the command line override the YAML. Ready-made profiles are in `configs/inference/`.
+  - Optional Sprint mode (`optimization: sprint`): a 4-step distilled sparse-structure model, CUDA graphs, a GPU UV atlas, and faster GLB export. Download the student weights with `python scripts/download_sprint_student.py`; they are released under CC BY-NC 4.0.
+  - CUDA O-Voxel voxelization, falling back to the CPU when it can't be used.
+  - `serve.py`: a three-GPU resident HTTP service with 10 profiles (256/512/1024, G256/G512 + M1024, each with 10K or 500K faces). Every model is loaded once; mesh export runs alongside material completion, and stages hand data over in memory instead of through intermediate files. Send requests with `scripts/call_service.py`.
+  - Geometry and material resolution can be set separately (for example, G512/M1024); geometry at 512 or below skips the high-resolution shape stage.
+  - Optional sparse floater filtering (`off` / `tiny` / `position` / `position_or_tiny`) and per-stage timing reports.
 - 🛡️ **[2026-10-29]** Added a default-on depth pre-filter for single-view image-to-3D, improving robustness to texture leakage near occlusion boundaries. See the [comparison and usage](docs/texturing.md#depth-pre-filter).
 - 🔥 **[2026-10-19]** Inference code released for [image-to-3D](docs/end_to_end.md) and [mesh texturing](docs/texturing.md), along with a [training overview](docs/train.md).
 - 🎨 **[2026-10-18]** The [SUPRA-Tex Studio](https://supra-3d.github.io/supratex/studio/studio.html) is open for a tour.

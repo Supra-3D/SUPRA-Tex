@@ -47,6 +47,13 @@ https://github.com/user-attachments/assets/ecc9e9ec-e91f-4eba-927d-86322796459a
 
 ## 更新日志
 
+- ⚡ **[2026-12-04]** 推理提速。在 A100 上开启全部加速后，**512** 分辨率最快只需 **7–8 秒**，**1024** 分辨率约 **18.55 秒**（中位数）。以上为三卡常驻服务（`python serve.py`，见[服务文档](docs/service.md)）在模型已加载、预热后的耗时。单进程推理（`infer.py` / `scripts/run_example.py`，默认路线和全部 Sprint 配置）也已在 RTX 3090 24 GB（CPU offload）上完整测试。新增（[用法](docs/end_to_end.md#fast-inference-profiles)）：
+  - `infer.py --cfg <yaml>`：用一个 YAML 文件统一配置几何/材质分辨率、采样步数、贴图尺寸、面数和运行时开关，命令行显式给出的参数优先；`configs/inference/` 下提供了现成的配置。
+  - 可选 Sprint 模式（`optimization: sprint`）：4 步蒸馏的稀疏结构模型、CUDA Graph、GPU UV 展开和更快的 GLB 导出。学生模型权重用 `python scripts/download_sprint_student.py` 下载，许可证为 CC BY-NC 4.0。
+  - CUDA O-Voxel 体素化，不可用时自动回退到 CPU。
+  - `serve.py`：三卡常驻 HTTP 服务，内置 10 档配置（256/512/1024，G256/G512 + M1024，均有 1 万面和 50 万面两种）。所有模型只加载一次；网格导出与材质补全并行；各阶段之间在内存中直接传递数据，不再写中间文件。用 `scripts/call_service.py` 发请求。
+  - 几何与材质分辨率可以分开设置（如 G512/M1024）；几何分辨率不超过 512 时跳过高分辨率 Shape 阶段。
+  - 可选的稀疏浮块过滤（`off` / `tiny` / `position` / `position_or_tiny`），以及分阶段耗时记录。
 - 🛡️ **[2026-10-29]** 加入默认启用的深度预过滤，减少遮挡边界附近的纹理串色，提升单视角生成的鲁棒性。查看[效果对比与用法](docs/texturing.md#depth-pre-filter)。
 - 🔥 **[2026-10-19]** 发布推理代码，支持[图像生成 3D](docs/end_to_end.md)和[网格纹理生成](docs/texturing.md)，并公开[训练流程概述](docs/train.md)。
 - 🎨 **[2026-10-18]** [SUPRA-Tex 工作室](https://supra-3d.github.io/supratex/studio/studio.html)开放参观。

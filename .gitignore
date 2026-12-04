@@ -18,6 +18,8 @@ dist/
 /weights/
 /supra-tex-weights/
 /.cache/huggingface/
+# Download cache that hf_hub_download leaves beside the Sprint3D student.
+/models/sprint3d_ss/.cache/
 
 # Keep model binaries out of Git even when saved outside the directories above.
 *.safetensors

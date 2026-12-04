@@ -80,7 +80,7 @@ def _crop_square(image: Image.Image) -> Image.Image:
 
 
 def prepare_image(source: str | Path, *, output_dir: str | Path, use_input_alpha: bool = False,
-                  already_cropped: bool = False, background_model: AlphaEstimator | None = None) -> tuple[Path, Path, str]:
+                  already_cropped: bool = False, background_model: AlphaEstimator | None = None, return_images: bool = False):
     """Write aligned condition RGBA/RGB frames and return their paths and provenance."""
     image = Image.open(source)
     rgba_present = image.mode == "RGBA" and np.any(np.asarray(image)[..., 3] != 255)
@@ -100,6 +100,8 @@ def prepare_image(source: str | Path, *, output_dir: str | Path, use_input_alpha
         rgba = _crop_square(rgba)
     data = np.asarray(rgba, dtype=np.float32) / 255.0
     rgb = Image.fromarray((np.clip(data[..., :3] * data[..., 3:4], 0, 1) * 255).astype(np.uint8))
+    if return_images:
+        return rgba, rgb, provenance + ('_precropped' if already_cropped else '')
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     rgba_path, rgb_path = out / "condition_rgba.png", out / "condition_rgb.png"

@@ -52,7 +52,7 @@ def _image_depth(result: dict, width: int, height: int) -> np.ndarray:
 
 
 def estimate(image: Path, model_path: Path, module_name: str = "moge.model.v2", resolution_level: int = 9,
-             device: str = "cuda", *, depth_output: Path | None = None) -> dict:
+             device: str = "cuda", *, depth_output=None, depth_result=None):
     """Estimate the camera and optionally save depth on the unchanged input pixel grid.
 
     Invalid model pixels become NaN. No crop, resize, or second model call is
@@ -75,7 +75,7 @@ def estimate(image: Path, model_path: Path, module_name: str = "moge.model.v2", 
     model = model_cls.from_pretrained(str(checkpoint)).to(device).eval()
     tensor = result = None
     try:
-        rgb = Image.open(image).convert("RGB")
+        rgb = (image if isinstance(image, Image.Image) else Image.open(image)).convert("RGB")
         width, height = rgb.size
         tensor = torch.from_numpy(np.asarray(rgb, dtype=np.float32) / 255.0).permute(2, 0, 1).to(device)
         with torch.inference_mode():
@@ -87,6 +87,8 @@ def estimate(image: Path, model_path: Path, module_name: str = "moge.model.v2", 
             depth_output.parent.mkdir(parents=True, exist_ok=True)
             with depth_output.open("xb") as stream:
                 np.save(stream, depth, allow_pickle=False)
+        if depth_result is not None:
+            depth_result["image_depth"] = _image_depth(result, width, height)
         return camera
     finally:
         model.cpu()

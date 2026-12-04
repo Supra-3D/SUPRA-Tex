@@ -5,6 +5,9 @@ The default Qwen image-to-textured-mesh pipeline also supports CPU offload.
 Full-weight single-view inference has been validated with PyTorch SDPA on
 H800 80 GB and RTX 3090 24 GB. The RTX 3090 run used CPU offload and the
 default 4096-pixel texture atlas; see the measured configuration below.
+The Sprint profiles in `configs/inference/` were also tested end to end on
+RTX 3090 24 GB with CPU offload. The three-GPU resident service (`serve.py`)
+needs 80 GB-class GPUs and does not start on 24 GB cards.
 
 ## Device policy
 

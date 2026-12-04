@@ -101,6 +101,7 @@ def _validate_input_output(args: argparse.Namespace, *, require_rmbg: bool = Tru
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--cfg", type=Path, help="inference YAML configuration")
     parser.add_argument("--pipeline", help="SUPRA-Tex release directory, pipeline.json, or HF repo ID; prepares and loads all stages")
     parser.add_argument("--pipeline-revision", help="HF revision of the complete SUPRA-Tex release")
     parser.add_argument("--models-dir", type=Path, help="prepared model directory for --pipeline (default: ckpts/ready)")
@@ -163,6 +164,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dual-view", action="store_true", help="generate a back view (needs the external Codex CLI) and texture with both views; includes --refine for both views")
     parser.add_argument("--back-view-dir", type=Path, help="reuse a prepared, geometry-bound back package instead of generating a new back")
     args = parser.parse_args(argv)
+    if args.cfg:
+        from dataclasses import replace
+        from supratex.inference_options import load_options, apply_options
+        options = load_options(args.cfg)
+        tokens = sys.argv[1:] if argv is None else argv
+        explicit = {token.split('=')[0] for token in tokens if token.startswith('--')}
+        export = {key: getattr(args,key) for key in ('texture_size','decimation_target','texture_format')
+                  if '--'+key.replace('_','-') in explicit}
+        post = {key:getattr(args,key) for key in ('refine','remove_floaters')
+                if any(flag in explicit for flag in ('--'+key.replace('_','-'),'--no-'+key.replace('_','-')))}
+        options = replace(options,export=replace(options.export,**export),postprocess=replace(options.postprocess,**post)).validate()
+        apply_options(args,options)
     from scripts.run_example import MODEL_KEYS, _pipeline_config, default_input, inference_defaults
     if args.input is None:
         args.input = default_input(args.dual_view)
@@ -253,7 +266,25 @@ def run(args: argparse.Namespace) -> Path:
         for source in reversed(environment["PYTHONPATH"].split(os.pathsep)):
             if source not in sys.path:
                 sys.path.insert(0, source)
+    from dataclasses import replace
+    from supratex.inference_options import load_options, save_options, install_options
+    options = getattr(args,'inference_options',None) or load_options()
+    options = replace(options, export=replace(options.export,texture_size=args.texture_size,
+        decimation_target=args.decimation_target,texture_format=args.texture_format),
+        postprocess=replace(options.postprocess,refine=args.refine,remove_floaters=args.remove_floaters)).validate()
+    if args.dual_view and options.completion.resolution != 1024:
+        raise ValueError('dual-view requires completion.resolution=1024')
+    if options.runtime.ipc_arrays and (args.dual_view or not getattr(args,"array_workers",None)):
+        raise ValueError("ipc_arrays requires the managed resident API and single-view inference")
+    # A managed profile request already passes options explicitly to every stage.
+    # Preserve the startup default snapshot; never rewrite process-wide options.
+    if os.environ.get('SUPRA_TEX_SERVICE_PROFILES'):
+        from supratex.service_profiles import validate_registered
+        validate_registered(options)
+    else:
+        install_options(options)
     image, output, work, _ = _validate_input_output(args)
+    save_options(output.parent/'effective_config.json', options)
     from supratex.inference.runtime import configure_inference_runtime
     runtime = configure_inference_runtime(attention=getattr(args, "attention", "auto"),
                                           low_vram=getattr(args, "low_vram", None),
@@ -299,11 +330,14 @@ def run(args: argparse.Namespace) -> Path:
     record()
     try:
         print(f"[1/2] Foreground, MoGe-2, geometry, material maps -> {handoff}", flush=True)
-        result = run_frontend(image, handoff, moge_model=args.moge_model, rmbg_model=args.rmbg_model,
+        import time
+        frontend_start = time.perf_counter()
+        result = run_frontend(image, handoff, array_workers=getattr(args,"array_workers",None), moge_model=args.moge_model, rmbg_model=args.rmbg_model,
                               use_input_alpha=args.use_input_alpha, resolution_level=args.resolution_level,
                               export_image_depth=filter_enabled,
                               geometry_package=args.geometry_package.expanduser().resolve(), geometry_model=args.geometry_model,
-                              geometry_revision=args.geometry_revision, geometry_seed=args.seed,
+                              geometry_revision=args.geometry_revision, geometry_seed=args.seed, inference_options=options,
+                              sparse_floater_policy=getattr(args, "sparse_floater_policy", None),
                               geometry_initial_mesh_scale=args.geometry_initial_mesh_scale,
                               geometry_scale_search=args.geometry_scale_search,
                               parallel_frontend=args.parallel_frontend,
@@ -316,6 +350,8 @@ def run(args: argparse.Namespace) -> Path:
                               material_model=args.material_model, **material_paths,
                               revision=args.material_revision, cache_dir=args.cache_dir, local_files_only=args.local_files_only,
                               **({"record_material_provenance": True} if args.dual_view else {}))
+        frontend_end = time.perf_counter()
+        prepared_case = result.pop("prepared_case", None)
         optional = {"refine": True, "work_dir": work / "refine"} if args.refine else {}
         if args.dual_view:
             receipt.update(stage="back_view", frontend=result)
@@ -335,7 +371,8 @@ def run(args: argparse.Namespace) -> Path:
             run_completion(input_dir=handoff, output=output, model_config=config, checkpoint=checkpoint,
                            trellis_root=encoders, seed=args.seed, texture_size=args.texture_size,
                            decimation_target=args.decimation_target, texture_format=args.texture_format, gutter=args.gutter,
-                           remove_floaters=args.remove_floaters, **optional)
+                           remove_floaters=args.remove_floaters, options=options, prepared_case=prepared_case, **optional)
+            (output.parent/"pipeline_timing.json").write_text(json.dumps(dict(frontend_seconds=frontend_end-frontend_start, completion_export_seconds=time.perf_counter()-frontend_end, transport="unix_arrays" if prepared_case is not None else "files", frontend=result.get("timing")),indent=2))
         finally:
             # Copy the snapshot actually consumed by completion, including failed
             # runs, rather than the possibly older material-preparation review.

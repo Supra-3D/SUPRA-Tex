@@ -1,0 +1,16 @@
+# Profile registry for serve.py. Each request picks a profile with "profile": "<name>";
+# requests without one use default_profile. Every profile shares the same runtime block.
+#   G = geometry resolution, M = material grid resolution; *_faces500k targets 500K faces instead of 10K.
+version: 1
+default_profile: '1024'
+profiles:
+  '256': 256.yml
+  '512': 512.yml
+  '1024': 1024.yml
+  '1024_faces500k': 1024_faces500k.yml
+  '512_faces500k': 512_faces500k.yml
+  '256_faces500k': 256_faces500k.yml
+  'g256_m1024': g256_m1024.yml
+  'g256_m1024_faces500k': g256_m1024_faces500k.yml
+  'g512_m1024': g512_m1024.yml
+  'g512_m1024_faces500k': g512_m1024_faces500k.yml
