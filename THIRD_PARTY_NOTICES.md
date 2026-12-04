@@ -1,8 +1,8 @@
 # Third-Party Notices
 
 SUPRA-Tex's original source code is licensed under the [MIT License](LICENSE).
-This repository also includes third-party code under MIT, Apache-2.0, and the
-DINOv3 License. Those components remain under their own terms, which are mapped
+This repository also includes third-party code under MIT, Apache-2.0, the
+DINOv3 License, and (compiled into one prebuilt binary) MPL-2.0. Those components remain under their own terms, which are mapped
 below; the full texts are reproduced under [License texts](#license-texts).
 
 ## Microsoft and Tencent MIT components
@@ -93,6 +93,18 @@ upstream files on 2026-10-14:
 These upstream branch URLs record where the attached license texts were
 obtained; they do not establish the exact revisions of the vendored source.
 
+## Fast-inference components
+
+These components serve the optional fast route (`optimization: sprint`, the
+CUDA and ordered-CPU voxelizers, and `serve.py`). Default inference does not
+use them.
+
+| Distributed path | Source and applicable notices |
+| --- | --- |
+| [`supratex/optimizations/`](supratex/optimizations) | Adapted from Alaya Lab Sprint3D under Apache-2.0. Its [license](supratex/optimizations/SPRINT3D_LICENSE) and [NOTICE](supratex/optimizations/SPRINT3D_NOTICE) are retained beside the code, and [`student_vendor/`](supratex/optimizations/student_vendor) keeps its own [license](supratex/optimizations/student_vendor/LICENSE), [third-party licenses](supratex/optimizations/student_vendor/THIRD_PARTY_LICENSES.md), and [provenance](supratex/optimizations/student_vendor/PROVENANCE.json). |
+| [`deployment/cuda_ovoxel/`](deployment/cuda_ovoxel) | Prebuilt CUDA `mesh_to_flexible_dual_grid` extension and its source archive `source.tar.gz`, built from `quantaji/o-voxel-gpu` at commit `e477c69457c650dc680c02c2a1fb2ca58d3429ad`, a derivative of O-Voxel. The source headers state the [MIT license](#o-voxel-mit), Copyright (C) 2025 Jianfeng Xiang. |
+| [`deployment/ordered_cpu_ovoxel/`](deployment/ordered_cpu_ovoxel) | Prebuilt ordered CPU O-Voxel extension under the Microsoft MIT license in its [`LICENSE.md`](deployment/ordered_cpu_ovoxel/LICENSE.md). It is compiled with Eigen headers, which are licensed under MPL-2.0; Eigen's source is available from <https://gitlab.com/libeigen/eigen>. |
+
 ## Excluded source components
 
 The following unrelated functionality is not part of this source release:
@@ -119,8 +131,13 @@ nvdiffrast, attention extensions, Diffusers, and Transformers retain their own
 upstream terms. The vendored sources listed above have their own notices even
 when an installed package of the same name is also used.
 
+The optional `fastpixal3d_cumesh` mesh simplifier used by the fast route is not
+bundled and keeps its own terms.
+
 Model weights, including external Qwen, MoGe-2, NAF, and RMBG-2 weights, have
-separate model terms. The MIT license for original SUPRA-Tex source does not
+separate model terms. The Sprint3D sparse-structure student downloaded by
+`scripts/download_sprint_student.py` is released by Alaya Lab under CC BY-NC 4.0
+(non-commercial use only); it is not included in this repository. The MIT license for original SUPRA-Tex source does not
 license model weights, adapters, or the base models from which they are derived.
 In particular, Apache-2.0 runtime source does not establish the license of
 Qwen-Image-2.1 weights or adapters. Follow the license and model card supplied
@@ -154,6 +171,34 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE
+```
+
+<a id="o-voxel-mit"></a>
+
+### O-Voxel GPU - MIT
+
+```text
+MIT License
+
+Copyright (C) 2025 Jianfeng Xiang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 <a id="tencent-mit"></a>
