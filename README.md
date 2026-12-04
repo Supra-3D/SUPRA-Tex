@@ -50,6 +50,28 @@ a relightable GLB with base color, metallic, and roughness textures.
 Learn more on the [project page](https://supra-3d.github.io/supratex/), or try the
 [online demo](https://huggingface.co/spaces/UniLat3D/Supra-Tex).
 
+## One Prompt to 3D
+
+Clone this repository, open it in your coding agent, and describe what you want:
+
+> Make a stylized astronaut figurine with an orange suit and give me a textured GLB.
+
+Or attach an image and ask:
+
+> Turn this image into a 3D model and show me the result from the front and back.
+
+The repository's [AGENTS.md](AGENTS.md) directs asset requests to the included
+[SUPRA-Tex skill](skills/supra-tex/SKILL.md). The agent prepares the input, checks
+and sets up the runtime and weights, runs generation, inspects the actual model,
+and returns the GLB and previews. No separate skill installation is needed for
+agents that read `AGENTS.md`. For other agents, include
+"Read `skills/supra-tex/SKILL.md` and follow it" in the same request.
+
+Inference needs a Linux/NVIDIA GPU environment; prompt-only input also needs an
+image-generation tool. The agent handles available setup and only asks for
+missing access or capabilities. Dual-view enhancement is optional: request it
+in the same sentence, or choose it when the agent offers it.
+
 ## Release Notes
 
 - ⚡ **[2026-12-04]** Faster inference. With all speed-ups enabled on A100 GPUs, a **512** model takes as little as **7–8 s** and a **1024** model about **18.55 s** (median). These times come from the three-GPU resident service (`python serve.py`, see [service](docs/service.md)) with models already loaded and warmed up. The single-process route (`infer.py` / `scripts/run_example.py`, default and all Sprint profiles) is also tested end to end on an RTX 3090 24 GB with CPU offload. What's new ([usage](docs/end_to_end.md#fast-inference-profiles)):

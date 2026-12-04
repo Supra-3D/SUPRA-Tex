@@ -1,0 +1,4 @@
+interface:
+  display_name: "SUPRA-Tex 3D"
+  short_description: "Describe a 3D asset; let the agent build it"
+  default_prompt: "Use $supra-tex to make a stylized astronaut figurine as a textured GLB; prepare the input, run generation, and show me the result."

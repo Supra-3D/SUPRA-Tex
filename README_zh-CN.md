@@ -45,6 +45,24 @@ https://github.com/user-attachments/assets/ecc9e9ec-e91f-4eba-927d-86322796459a
 
 更多介绍见[项目主页](https://supra-3d.github.io/supratex/)，也欢迎体验[在线演示](https://huggingface.co/spaces/UniLat3D/Supra-Tex)。
 
+## 一句话生成 3D
+
+Clone 仓库后，在 coding agent 中打开它，直接描述你想要的 3D：
+
+> 帮我生成一个穿橙色宇航服的卡通宇航员手办，给我带纹理的 GLB。
+
+也可以附上图像，再说一句：
+
+> 把这张图变成 3D 模型，并给我看看正面和背面的效果。
+
+仓库的 [AGENTS.md](AGENTS.md) 会将资产生成请求引导到内置的
+[SUPRA-Tex skill](skills/supra-tex/SKILL.md)。Agent 负责准备输入图、检查并配置环境和权重、
+运行生成、检查实际模型，最后交付 GLB 和预览。支持 `AGENTS.md` 的 agent 无需另行安装 skill；
+其他 agent 可以在同一句请求中加上「阅读 `skills/supra-tex/SKILL.md` 并按它执行」。
+
+推理需要 Linux/NVIDIA GPU 环境，纯文字输入还需要图像生成工具。Agent 会自行完成可执行的准备工作，
+只在缺少访问权限或必要能力时询问你。双面增强是可选项，可以在同一句话中指定，也可以在 agent 推荐时选择。
+
 ## 更新日志
 
 - ⚡ **[2026-12-04]** 推理提速。在 A100 上开启全部加速后，**512** 分辨率最快只需 **7–8 秒**，**1024** 分辨率约 **18.55 秒**（中位数）。以上为三卡常驻服务（`python serve.py`，见[服务文档](docs/service.md)）在模型已加载、预热后的耗时。单进程推理（`infer.py` / `scripts/run_example.py`，默认路线和全部 Sprint 配置）也已在 RTX 3090 24 GB（CPU offload）上完整测试。新增（[用法](docs/end_to_end.md#fast-inference-profiles)）：
