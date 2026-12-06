@@ -50,6 +50,14 @@ a relightable GLB with base color, metallic, and roughness textures.
 Learn more on the [project page](https://supra-3d.github.io/supratex/), or try the
 [online demo](https://huggingface.co/spaces/UniLat3D/Supra-Tex).
 
+## Release Notes
+
+- ⚡ **[2026-12-04]** Faster inference: on A100, **512** in **7–8 s** and **1024** in about **18.55 s** (median) with the [resident service](docs/service.md). See the [fast inference profiles](docs/end_to_end.md#fast-inference-profiles).
+- 🛡️ **[2026-10-29]** Added a default-on depth pre-filter for single-view image-to-3D, improving robustness to texture leakage near occlusion boundaries. See the [comparison and usage](docs/texturing.md#depth-pre-filter).
+- 🔥 **[2026-10-19]** Inference code released for [image-to-3D](docs/end_to_end.md) and [mesh texturing](docs/texturing.md), along with a [training overview](docs/train.md).
+- 🎨 **[2026-10-18]** The [SUPRA-Tex Studio](https://supra-3d.github.io/supratex/studio/studio.html) is open for a tour.
+- 📄 **[2026-10-16]** [Project page](https://supra-3d.github.io/supratex/) and [paper](https://arxiv.org/abs/2610.22352) released.
+
 ## One Prompt to 3D
 
 Open this repository in your coding agent and just ask:
@@ -70,14 +78,6 @@ The agent follows the included [SUPRA-Tex skill](skills/supra-tex/SKILL.md) from
   tool. Dual-view enhancement is optional: ask for it, or accept it when the agent offers it.
 
 </details>
-
-## Release Notes
-
-- ⚡ **[2026-12-04]** Faster inference: on A100, **512** in **7–8 s** and **1024** in about **18.55 s** (median) with the [resident service](docs/service.md). See the [fast inference profiles](docs/end_to_end.md#fast-inference-profiles).
-- 🛡️ **[2026-10-29]** Added a default-on depth pre-filter for single-view image-to-3D, improving robustness to texture leakage near occlusion boundaries. See the [comparison and usage](docs/texturing.md#depth-pre-filter).
-- 🔥 **[2026-10-19]** Inference code released for [image-to-3D](docs/end_to_end.md) and [mesh texturing](docs/texturing.md), along with a [training overview](docs/train.md).
-- 🎨 **[2026-10-18]** The [SUPRA-Tex Studio](https://supra-3d.github.io/supratex/studio/studio.html) is open for a tour.
-- 📄 **[2026-10-16]** [Project page](https://supra-3d.github.io/supratex/) and [paper](https://arxiv.org/abs/2610.22352) released.
 
 ## Pretrained Models
 

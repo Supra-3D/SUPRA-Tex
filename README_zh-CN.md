@@ -45,6 +45,14 @@ https://github.com/user-attachments/assets/ecc9e9ec-e91f-4eba-927d-86322796459a
 
 更多介绍见[项目主页](https://supra-3d.github.io/supratex/)，也欢迎体验[在线演示](https://huggingface.co/spaces/UniLat3D/Supra-Tex)。
 
+## 更新日志
+
+- ⚡ **[2026-12-04]** 推理提速：在 A100 上使用[常驻服务](docs/service.md)，**512** 只需 **7–8 秒**，**1024** 约 **18.55 秒**（中位数）。查看[快速推理配置](docs/end_to_end.md#fast-inference-profiles)。
+- 🛡️ **[2026-10-29]** 加入默认启用的深度预过滤，减少遮挡边界附近的纹理串色，提升单视角生成的鲁棒性。查看[效果对比与用法](docs/texturing.md#depth-pre-filter)。
+- 🔥 **[2026-10-19]** 发布推理代码，支持[图像生成 3D](docs/end_to_end.md)和[网格纹理生成](docs/texturing.md)，并公开[训练流程概述](docs/train.md)。
+- 🎨 **[2026-10-18]** [SUPRA-Tex 工作室](https://supra-3d.github.io/supratex/studio/studio.html)开放参观。
+- 📄 **[2026-10-16]** 发布[项目主页](https://supra-3d.github.io/supratex/)和[论文](https://arxiv.org/abs/2610.22352)。
+
 ## 一句话生成 3D
 
 在 coding agent 中打开本仓库，直接说：
@@ -62,14 +70,6 @@ Agent 会按内置的 [SUPRA-Tex skill](skills/supra-tex/SKILL.md) 从配置环�
 - 推理需要 Linux/NVIDIA GPU 环境，纯文字输入还需要图像生成工具。双面增强是可选项，可以在请求里指定，也可以在 agent 推荐时选择。
 
 </details>
-
-## 更新日志
-
-- ⚡ **[2026-12-04]** 推理提速：在 A100 上使用[常驻服务](docs/service.md)，**512** 只需 **7–8 秒**，**1024** 约 **18.55 秒**（中位数）。查看[快速推理配置](docs/end_to_end.md#fast-inference-profiles)。
-- 🛡️ **[2026-10-29]** 加入默认启用的深度预过滤，减少遮挡边界附近的纹理串色，提升单视角生成的鲁棒性。查看[效果对比与用法](docs/texturing.md#depth-pre-filter)。
-- 🔥 **[2026-10-19]** 发布推理代码，支持[图像生成 3D](docs/end_to_end.md)和[网格纹理生成](docs/texturing.md)，并公开[训练流程概述](docs/train.md)。
-- 🎨 **[2026-10-18]** [SUPRA-Tex 工作室](https://supra-3d.github.io/supratex/studio/studio.html)开放参观。
-- 📄 **[2026-10-16]** 发布[项目主页](https://supra-3d.github.io/supratex/)和[论文](https://arxiv.org/abs/2610.22352)。
 
 ## 预训练模型
 
