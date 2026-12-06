@@ -73,9 +73,12 @@ htmlcov/
 /docs/training.md
 /deployment/runtime/qwen/diffsynth/core/offload_training/
 
-# Only the Qwen PBR inference entry point and its helpers are public.
+# Only the Qwen PBR inference runtime and the reference trainer are public.
 /deployment/runtime/qwen/examples/qwen_image_21/pbr/*
 !/deployment/runtime/qwen/examples/qwen_image_21/pbr/README.md
 !/deployment/runtime/qwen/examples/qwen_image_21/pbr/infer.py
 !/deployment/runtime/qwen/examples/qwen_image_21/pbr/inference_utils.py
 !/deployment/runtime/qwen/examples/qwen_image_21/pbr/inference_offload.py
+!/deployment/runtime/qwen/examples/qwen_image_21/pbr/prepare_cache.py
+!/deployment/runtime/qwen/examples/qwen_image_21/pbr/train.py
+!/deployment/runtime/qwen/examples/qwen_image_21/pbr/train_config.example.json

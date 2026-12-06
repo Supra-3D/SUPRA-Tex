@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/ecc9e9ec-e91f-4eba-927d-86322796459a
 
 ## 更新日志
 
-- ⚡ **[2026-12-04]** 推理提速：在 A100 上使用[常驻服务](docs/service.md)，**512** 只需 **7–8 秒**，**1024** 约 **18.55 秒**（中位数）。查看[快速推理配置](docs/end_to_end.md#fast-inference-profiles)。
+- ⚡ **[2026-12-04]** 推理提速：在 A100 上使用[常驻服务](docs/service.md)，**512** 只需 **7–8 秒**，**1024** 约 **18.55 秒**（中位数）。查看[快速推理配置](docs/end_to_end.md#fast-inference-profiles)。同时开放 Qwen 材质模型的[参考训练代码](deployment/runtime/qwen/examples/qwen_image_21/pbr/README.md#train-the-material-adapter)。
 - 🛡️ **[2026-10-29]** 加入默认启用的深度预过滤，减少遮挡边界附近的纹理串色，提升单视角生成的鲁棒性。查看[效果对比与用法](docs/texturing.md#depth-pre-filter)。
 - 🔥 **[2026-10-19]** 发布推理代码，支持[图像生成 3D](docs/end_to_end.md)和[网格纹理生成](docs/texturing.md)，并公开[训练流程概述](docs/train.md)。
 - 🎨 **[2026-10-18]** [SUPRA-Tex 工作室](https://supra-3d.github.io/supratex/studio/studio.html)开放参观。

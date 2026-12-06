@@ -1,8 +1,9 @@
 # Training Overview
 
-This repository provides inference code and pretrained models. This overview
-shares the SUPRA-Tex training workflow and the open-source work it builds on, to
-help others understand the method and conduct related research.
+This repository provides inference code, pretrained models, and a reference
+trainer for the material predictor. This overview shares the SUPRA-Tex training
+workflow and the open-source work it builds on, to help others understand the
+method and conduct related research.
 
 The workflow consists of data preparation, image-to-material prediction, and
 observation-guided 3D material completion.
@@ -30,7 +31,8 @@ roughness from a reference image.
 Training uses spatially aligned RGB images and material maps. We freeze the
 pretrained backbone and adapt it to material prediction using LoRA and
 learnable modality embeddings, with supervision on the material outputs in
-latent space.
+latent space. A compact reference trainer is in
+[`deployment/runtime/qwen/examples/qwen_image_21/pbr`](../deployment/runtime/qwen/examples/qwen_image_21/pbr/README.md#train-the-material-adapter).
 
 ## 3. 3D Material Completion: Following TRELLIS.2
 
