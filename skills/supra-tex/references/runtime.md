@@ -99,71 +99,27 @@ compatible route without that refinement, not an unsupported combination.
 
 ## Fast single-view route
 
-Use this route when the user asks for speed, quick drafts, or many assets. It
-uses the Sprint profiles in `configs/inference/`. First check that the checkout
-has them, together with `supratex/inference_options.py` and
-`scripts/download_sprint_student.py`; older checkouts do not. The profiles
-require the Sprint3D sparse-structure student, downloaded once:
+For speed or quick drafts, if the checkout has `configs/inference/sprint_*.yml`
+(see `docs/end_to_end.md#fast-inference-profiles`):
 
 ```bash
-python scripts/download_sprint_student.py
-```
-
-The student is released under CC BY-NC 4.0 (non-commercial use only). If the
-user's purpose is commercial, use the default route instead and say why.
-
-```bash
+python scripts/download_sprint_student.py   # once
 python scripts/run_example.py --config ckpts/ready/models.json \
   --input inputs/subject.png --output outputs/subject_fast_v1.glb \
   --work-dir outputs/subject_fast_v1_work \
   --cfg configs/inference/sprint_g512_m1024.yml
 ```
 
-| Profile | Geometry / material | Texture | Use |
-|---|---|---|---|
-| `sprint_512.yml` | 512 / 512 | 2K PNG | fastest draft |
-| `sprint_g512_m1024.yml` | 512 / 1024 | 4K PNG | fast with full-resolution material |
-| `sprint_1024.yml` | 1024 / 1024 | 4K PNG | high-resolution geometry, slower |
+- Profiles: `sprint_512` (fastest, 2K), `sprint_g512_m1024` (4K material),
+  `sprint_1024` (full geometry). All target 10K faces; explicit flags such as
+  `--decimation-target 500000` override the YAML.
+- The student is CC BY-NC 4.0. For commercial use, take the default route and say why.
+- Single-view only. Fast profiles trade some detail for speed.
 
-- With `--cfg`, the YAML sets the texture size, face target (10K), texture
-  format, refinement (off), and floater removal. Explicit flags such as
-  `--decimation-target 500000` still override it. The runner leaves those
-  export settings to the YAML.
-- `--refine` needs a 4096 PNG atlas, so add it only to the two 4K profiles.
-  `sprint_512.yml` with `--refine` is rejected.
-- Keep dual-view on the default route. Dual-view has not been validated with the
-  Sprint profiles.
-- `runtime.voxel_backend: cuda` uses the prebuilt extension only on sm_80
-  (A100/A800) with PyTorch 2.6 / CUDA 12.4. Elsewhere it falls back to the CPU
-  voxelizer; the run still succeeds and records the reason.
-- Fast profiles trade some detail for speed. For a final quality-sensitive
-  asset, compare against the default route when time allows, and keep the
-  better result.
-
-## Resident service for batches
-
-For many assets or repeated iterations on a host with three free 80 GB-class
-GPUs, `serve.py` loads every model once and serves requests over HTTP. See
-`docs/service.md`. Startup, including one warmup per profile, takes several
-minutes, so a single asset is usually faster through the fast single-view route.
-
-```bash
-python serve.py --gpus 0,1,2      # long-running: start it in the background and read its log
-python scripts/call_service.py --image inputs/subject.png \
-  --save-dir outputs/subject_svc_v1 --profile g512_m1024
-```
-
-- Wait for the `ready` summary, or for `GET /health` to report `"ready": true`,
-  before sending requests. Logs are in `outputs/service/logs/`.
-- `--save-dir` is a fresh directory on the service host. The result is
-  `<save-dir>/mesh.glb`, with `timing.json` and `api_receipt.json` beside it.
-- Profiles: `256`, `512`, `1024` (default), `g256_m1024`, `g512_m1024`, each
-  also with a `_faces500k` variant. None refines textures or supports dual-view.
-- The service handles one request at a time. HTTP 503 means it is busy or
-  still loading: wait and retry, and send requests one after another.
-- Stop the service you started (Ctrl+C or terminate the `serve.py` process)
-  when the batch is done, unless the user wants it kept running. Never stop a
-  service that someone else started.
+For many assets on three free 80 GB-class GPUs, use the resident service in
+`docs/service.md` (`python serve.py`, then `scripts/call_service.py`). Start it
+in the background, wait for `ready`, send one request at a time, and stop it
+when done unless the user wants it kept.
 
 ## User-selected dual-view route
 

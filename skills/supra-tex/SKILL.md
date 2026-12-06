@@ -123,13 +123,9 @@ omit it. `--dual-view` already
 includes refinement of both observations. Keep the default single-view depth
 filter unless a specific diagnosis justifies changing it.
 
-When the user asks for speed, quick drafts, or many assets, use the fast route
-in the runtime reference. It covers the Sprint profiles (`--cfg
-configs/inference/sprint_*.yml`) for single runs and the three-GPU `serve.py`
-service for batches. Fast profiles skip refinement and stay single-view. Their
-distilled student is licensed for non-commercial use only. Keep the default
-route for commercial use, dual-view, or when the user chooses quality over
-speed.
+When the user asks for speed or many assets, use the fast route in the runtime
+reference. It is single-view, has no refinement, and its distilled student is
+non-commercial only; otherwise keep the default route.
 
 ## Inspect, correct, and deliver
 
