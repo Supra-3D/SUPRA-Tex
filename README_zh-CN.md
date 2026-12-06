@@ -47,21 +47,21 @@ https://github.com/user-attachments/assets/ecc9e9ec-e91f-4eba-927d-86322796459a
 
 ## 一句话生成 3D
 
-Clone 仓库后，在 coding agent 中打开它，直接描述你想要的 3D：
+在 coding agent 中打开本仓库，直接说：
 
 > 帮我生成一个穿橙色宇航服的卡通宇航员手办，给我带纹理的 GLB。
 
-也可以附上图像，再说一句：
+Agent 会按内置的 [SUPRA-Tex skill](skills/supra-tex/SKILL.md) 从配置环境一路做到交付 GLB。
 
-> 把这张图变成 3D 模型，并给我看看正面和背面的效果。
+<details>
+<summary>详细说明</summary>
 
-仓库的 [AGENTS.md](AGENTS.md) 会将资产生成请求引导到内置的
-[SUPRA-Tex skill](skills/supra-tex/SKILL.md)。Agent 负责准备输入图、检查并配置环境和权重、
-运行生成、检查实际模型，最后交付 GLB 和预览。支持 `AGENTS.md` 的 agent 无需另行安装 skill；
-其他 agent 可以在同一句请求中加上「阅读 `skills/supra-tex/SKILL.md` 并按它执行」。
+- 也可以附上图像：「把这张图变成 3D 模型，并给我看看正面和背面的效果。」
+- 支持 [AGENTS.md](AGENTS.md) 的 agent 会自动找到 skill；其他 agent 在请求里加上「阅读 `skills/supra-tex/SKILL.md` 并按它执行」。
+- Agent 负责准备输入图、配置环境和权重、运行生成、检查模型，最后交付 GLB 和预览；只在缺少访问权限或必要能力时询问你。
+- 推理需要 Linux/NVIDIA GPU 环境，纯文字输入还需要图像生成工具。双面增强是可选项，可以在请求里指定，也可以在 agent 推荐时选择。
 
-推理需要 Linux/NVIDIA GPU 环境，纯文字输入还需要图像生成工具。Agent 会自行完成可执行的准备工作，
-只在缺少访问权限或必要能力时询问你。双面增强是可选项，可以在同一句话中指定，也可以在 agent 推荐时选择。
+</details>
 
 ## 更新日志
 

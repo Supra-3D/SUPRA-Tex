@@ -52,25 +52,24 @@ Learn more on the [project page](https://supra-3d.github.io/supratex/), or try t
 
 ## One Prompt to 3D
 
-Clone this repository, open it in your coding agent, and describe what you want:
+Open this repository in your coding agent and just ask:
 
 > Make a stylized astronaut figurine with an orange suit and give me a textured GLB.
 
-Or attach an image and ask:
+The agent follows the included [SUPRA-Tex skill](skills/supra-tex/SKILL.md) from setup to the final GLB.
 
-> Turn this image into a 3D model and show me the result from the front and back.
+<details>
+<summary>Details</summary>
 
-The repository's [AGENTS.md](AGENTS.md) directs asset requests to the included
-[SUPRA-Tex skill](skills/supra-tex/SKILL.md). The agent prepares the input, checks
-and sets up the runtime and weights, runs generation, inspects the actual model,
-and returns the GLB and previews. No separate skill installation is needed for
-agents that read `AGENTS.md`. For other agents, include
-"Read `skills/supra-tex/SKILL.md` and follow it" in the same request.
+- You can also attach an image: "Turn this image into a 3D model and show me the front and back."
+- Agents that read [AGENTS.md](AGENTS.md) find the skill automatically. For other agents, add
+  "Read `skills/supra-tex/SKILL.md` and follow it" to the request.
+- The agent prepares the input, sets up the runtime and weights, runs generation, inspects the
+  model, and returns the GLB with previews. It only asks you for missing access or capabilities.
+- Inference needs a Linux/NVIDIA GPU environment; text-only prompts also need an image-generation
+  tool. Dual-view enhancement is optional: ask for it, or accept it when the agent offers it.
 
-Inference needs a Linux/NVIDIA GPU environment; prompt-only input also needs an
-image-generation tool. The agent handles available setup and only asks for
-missing access or capabilities. Dual-view enhancement is optional: request it
-in the same sentence, or choose it when the agent offers it.
+</details>
 
 ## Release Notes
 
