@@ -179,9 +179,10 @@ Pixal3D's own model layout, described in [Geometry](geometry.md).
 Existing PT bundles remain accepted: `configs/inference_model.json`,
 `configs/partial_normalization.json`, `weights/material_completion.pt`,
 `weights/sparse_encoders/` and `weights/scvae/`. In this legacy layout decoder
-paths remain relative to the model config. Existing Qwen
-`checkpoint-0100000.pt` plus its matching `.complete.json` also remain supported;
-safetensors exports use their JSON adapter config instead of that PT marker.
+paths remain relative to the model config. A Qwen material directory may also
+hold trainer checkpoints (`checkpoint-*.pt`, each with its `.complete.json`)
+instead of the exported adapter; the newest complete one is used. It must be
+trained at 1024.
 
 The optional `firered` backend and its full Transformer/contract files remain
 supported by the code, but FireRed weights are outside this project release.

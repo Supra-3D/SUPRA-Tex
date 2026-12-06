@@ -32,9 +32,8 @@ def predict_material_maps(rgba: Path, rgb: Path, output: Path, *,
         from supratex.weights import resolve_model_dir
         material_base = resolve_model_dir(material_base, cache_dir=cache_dir, local_files_only=local_files_only)
         if material_model is not None:
-            patterns = (["adapter_model.safetensors", "adapter_config.json",
-                         "checkpoint-0100000.pt", "checkpoint-0100000.complete.json"]
-                        if material_backend == "qwen-image" else
+            from supratex.frontend.qwen_image import MODEL_PATTERNS
+            patterns = (MODEL_PATTERNS if material_backend == "qwen-image" else
                         ["full_transformer.safetensors", "joint_contract.json", "checkpoint_complete.json"])
             material_model = resolve_model_dir(material_model, revision=revision, cache_dir=cache_dir,
                                                local_files_only=local_files_only, allow_patterns=patterns)

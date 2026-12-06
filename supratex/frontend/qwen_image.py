@@ -10,6 +10,13 @@ import sys
 
 from supratex.weights import resolve_model_dir
 
+# Files that make up a material model directory: an exported adapter, or the
+# checkpoints written by the reference trainer (the newest complete one is used).
+MODEL_PATTERNS = ["adapter_model.safetensors", "adapter_config.json",
+                  "checkpoint-*.pt", "checkpoint-*.complete.json"]
+# The frontend hands Qwen a 1024-square canvas and completion consumes 1024 maps.
+CANVAS = 1024
+
 
 def validate_adapter(checkpoint: Path) -> dict:
     """Validate a native adapter config and tensor headers without loading tensors."""
@@ -22,15 +29,17 @@ def validate_adapter(checkpoint: Path) -> dict:
             or config.get("adapter_type") != "qwen_image_21_pbr_endpoint"
             or config.get("base_model_name_or_path") != "Qwen/Qwen-Image-2.1"
             or config.get("weight_file") != checkpoint.name
-            or type(config.get("source_step")) is not int or config["source_step"] != 100000):
+            or type(config.get("source_step")) is not int or config["source_step"] < 0):
         raise ValueError("unsupported Qwen material adapter config")
     inference = config.get("inference_config")
     booleans = {"lora_output_projection", "omit_all_valid_mask", "bf16_autocast", "deterministic_algorithms"}
     required = booleans | {"resolution", "noise_seed", "lora_rank", "lora_alpha", "attention_backend"}
     if not isinstance(inference, dict) or set(inference) != required:
         raise ValueError("Qwen adapter requires complete inference config")
-    if (type(inference["resolution"]) is not int or inference["resolution"] != 1024
-            or type(inference["noise_seed"]) is not int or inference["noise_seed"] != 42
+    if inference["resolution"] != CANVAS:
+        raise ValueError(f"Qwen material model resolution is {inference['resolution']}; "
+                         f"SUPRA-Tex needs a model trained at {CANVAS}")
+    if (type(inference["noise_seed"]) is not int
             or inference["attention_backend"] != "torch"
             or type(inference["lora_rank"]) is not int or inference["lora_rank"] <= 0
             or type(inference["lora_alpha"]) not in {int, float}
@@ -58,6 +67,28 @@ def validate_adapter(checkpoint: Path) -> dict:
     return config
 
 
+def find_checkpoint(root: Path) -> Path:
+    """Return the exported adapter, or else the newest complete trainer checkpoint."""
+    root = Path(root)
+    adapter = root / "adapter_model.safetensors"
+    if adapter.exists() or (root / "adapter_config.json").exists():
+        validate_adapter(adapter)
+        return adapter
+    complete = []
+    for path in root.glob("checkpoint-*.pt"):
+        record = path.with_suffix(".complete.json")
+        if not record.is_file():
+            continue
+        marker = json.loads(record.read_text())
+        size = path.stat().st_size
+        if marker.get("status") == "complete" and type(marker.get("step")) is int and marker.get("bytes") == size > 0:
+            complete.append((marker["step"], path))
+    if not complete:
+        raise FileNotFoundError(f"No Qwen material model in {root}: expected adapter_model.safetensors with "
+                                "adapter_config.json, or checkpoint-*.pt with its .complete.json")
+    return max(complete)[1]
+
+
 def validate(runtime: Path, base_model: str | Path, model_source: str | Path, *,
              deps: Path | None = None, cache_dir: Path | None = None,
              revision: str | None = None, local_files_only: bool = False
@@ -76,17 +107,8 @@ def validate(runtime: Path, base_model: str | Path, model_source: str | Path, *,
             raise NotADirectoryError(deps)
     root = resolve_model_dir(model_source, revision=revision, cache_dir=cache_dir,
                              local_files_only=local_files_only,
-                             allow_patterns=["adapter_model.safetensors", "adapter_config.json",
-                                             "checkpoint-0100000.pt", "checkpoint-0100000.complete.json"])
-    checkpoint = root / "adapter_model.safetensors"
-    if checkpoint.exists() or (root / "adapter_config.json").exists():
-        validate_adapter(checkpoint)
-    else:
-        checkpoint = root / "checkpoint-0100000.pt"
-        marker = json.loads(checkpoint.with_suffix(".complete.json").read_text())
-        if (marker.get("status") != "complete" or marker.get("step") != 100000
-                or marker.get("bytes") != checkpoint.stat().st_size or checkpoint.stat().st_size == 0):
-            raise ValueError("Qwen original checkpoint requires a matching complete record at step 100000")
+                             allow_patterns=MODEL_PATTERNS)
+    checkpoint = find_checkpoint(root)
     base = resolve_model_dir(base_model, cache_dir=cache_dir, local_files_only=local_files_only)
     for name in ("preprocessor_config.json", "tokenizer_config.json", "tokenizer.json", "chat_template.jinja"):
         if not (base / "processor" / name).is_file():
@@ -128,7 +150,8 @@ def run(runtime: Path, base_model: str | Path, model_source: str | Path,
         if image.mode != "RGBA" or image.width != image.height:
             raise ValueError("Qwen condition must be the frontend's square straight RGBA canvas")
         source_size = image.size
-        square = image.copy() if image.size == (1024, 1024) else image.resize((1024, 1024), Image.Resampling.LANCZOS)
+        square = (image.copy() if image.size == (CANVAS, CANVAS)
+                  else image.resize((CANVAS, CANVAS), Image.Resampling.LANCZOS))
     output.mkdir(parents=True, exist_ok=True)
     input_path, native = output / "input_rgba.png", output / "native"
     square.save(input_path)
@@ -145,16 +168,17 @@ def run(runtime: Path, base_model: str | Path, model_source: str | Path,
         subprocess.run(command, check=True, env=env, stdout=log, stderr=subprocess.STDOUT, cwd=runtime)
     report = json.loads((native / "REPORT.json").read_text())
     config = report.get("config", {})
-    if (report.get("status") != "complete" or report.get("checkpoint_step") != 100000
-            or config.get("resolution") != 1024 or config.get("noise_seed") != 42
-            or config.get("attention_backend") != "torch"):
-        raise ValueError("Qwen native report does not match the original 100k inference contract")
+    if report.get("status") != "complete" or type(report.get("checkpoint_step")) is not int:
+        raise ValueError("Qwen native inference did not complete")
+    if config.get("resolution") != CANVAS:
+        raise ValueError(f"Qwen material model resolution is {config.get('resolution')}; "
+                         f"SUPRA-Tex needs a model trained at {CANVAS}")
     coverage = square.getchannel("A")
     maps = []
     for name in ("albedo", "mra"):
         with Image.open(native / f"{name}.png") as image:
-            if image.mode != "RGBA" or image.size != (1024, 1024):
-                raise ValueError(f"Qwen native {name} must be RGBA 1024x1024")
+            if image.mode != "RGBA" or image.size != (CANVAS, CANVAS):
+                raise ValueError(f"Qwen native {name} must be RGBA {CANVAS}x{CANVAS}")
             if ImageChops.difference(image.getchannel("A"), coverage).getbbox() is not None:
                 raise ValueError(f"Qwen native {name} coverage differs from its input")
             if name == "mra":
@@ -167,14 +191,15 @@ def run(runtime: Path, base_model: str | Path, model_source: str | Path,
     for image, path in zip(maps, (albedo, mra)):
         image.save(path)
     receipt = {
-        "backend": "qwen-image", "checkpoint": str(checkpoint), "checkpoint_step": 100000,
+        "backend": "qwen-image", "checkpoint": str(checkpoint), "checkpoint_step": report["checkpoint_step"],
         "base_model": str(base), "runtime": str(runtime), "condition": str(condition),
-        "source_size": list(source_size), "canvas_size": [1024, 1024],
+        "source_size": list(source_size), "canvas_size": [CANVAS, CANVAS],
         "preprocessing": "square canvas resized once with LANCZOS; straight RGBA; no crop or compositing",
         "native_report": str(native / "REPORT.json"),
         "albedo": "sRGB; no alpha premultiplication",
         "mra": "R=linear metallic, G=linear roughness, B=input coverage; no predicted material transparency",
-        "noise_seed": 42, "attention_backend": "torch", "status": "complete",
+        "noise_seed": config.get("noise_seed"), "attention_backend": config.get("attention_backend"),
+        "status": "complete",
     }
     (output / "qwen_receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     return albedo, mra

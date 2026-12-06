@@ -77,7 +77,11 @@ them to understand the method or as a starting point for your own data.
 The backbone stays frozen. Training updates rank-32 LoRA on the attention
 projections and two modality embeddings (albedo, MRA). From a fixed noise field
 at t=1000, the model predicts both material latents in one step, supervised with
-latent MSE. This matches the single-step inference above. Checkpoints
-(`checkpoint-*.pt`) load directly with `infer.py --checkpoint`, and
-`previews/` shows ground truth next to predictions. Training the full-size
-backbone needs 80 GB-class GPUs.
+latent MSE. This matches the single-step inference above. `previews/` shows
+ground truth next to predictions. Training the full-size backbone needs 80
+GB-class GPUs.
+
+A checkpoint loads directly with `infer.py --checkpoint`. To use your model in
+the full image-to-3D pipeline, pass the training output directory as
+`--material-model`. The newest complete `checkpoint-*.pt` is used, and the
+model must be trained at resolution 1024.

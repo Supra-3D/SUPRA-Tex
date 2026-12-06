@@ -107,11 +107,13 @@ Keep the bundled runtime tree, including `diffsynth/` and
 The adapter requires its native JSON config and complete base model, including
 processor, VAE, text encoder, and Transformer. The safe file includes learned
 modality embeddings as well as LoRA and uses the SUPRA-Tex native loader.
-Legacy `checkpoint-0100000.pt` plus its matching `.complete.json` also remain
-supported. Neither adapter format replaces the external base model.
+A directory of trainer checkpoints (`checkpoint-*.pt`, each with its
+`.complete.json`) also works; the newest complete one is used. Neither format
+replaces the external base model.
 
-Inference fixes the native prompts, 1024 resolution, seed 42, sigma 1,
-one endpoint-prediction step, and torch attention. The outputs are albedo and
+Inference fixes the native prompts, 1024 resolution, sigma 1, one
+endpoint-prediction step, and torch attention. The noise seed comes from the
+model's config (42 for the released adapter). The outputs are albedo and
 metallic/roughness only; there is no normal or AO prediction. Native RGBA
 outputs remain under `material/native/`. Canonical `albedo.png` and `mra.png`
 are RGB: MRA red is metallic, green is roughness, and blue is the input

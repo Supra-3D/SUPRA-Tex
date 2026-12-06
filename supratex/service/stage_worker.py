@@ -121,12 +121,15 @@ class QwenResident:
         self.mod = module
         self.torch = torch
 
-        material = Path(config['material_model'])
-        checkpoint = material / 'adapter_model.safetensors'
+        from supratex.frontend.qwen_image import CANVAS, find_checkpoint
+        checkpoint = find_checkpoint(Path(config['material_model']))
         base = Path(config['material_base'])
         started = time.perf_counter()
         print('qwen: loading material model', flush=True)
         cfg, weights, step = module.load_checkpoint(checkpoint)
+        if cfg['resolution'] != CANVAS:
+            raise ValueError(f"Qwen material model resolution is {cfg['resolution']}; "
+                             f'SUPRA-Tex needs a model trained at {CANVAS}')
         os.environ['DIFFSYNTH_ATTENTION_IMPLEMENTATION'] = cfg['attention_backend']
         if cfg['deterministic_algorithms']:
             os.environ.setdefault('CUBLAS_WORKSPACE_CONFIG', ':4096:8')
@@ -237,7 +240,7 @@ class QwenResident:
             image.save(native / path.name)
         report = {
             'status': 'complete', 'checkpoint_step': self.step,
-            'config': {'resolution': 1024, 'noise_seed': 42, 'attention_backend': 'torch'},
+            'config': {key: self.cfg[key] for key in ('resolution', 'noise_seed', 'attention_backend')},
             'memory_policy': 'full_gpu_resident' if self.gpu_resident else 'process_resident_cpu_swap',
             'source_size': list(source_size),
         }

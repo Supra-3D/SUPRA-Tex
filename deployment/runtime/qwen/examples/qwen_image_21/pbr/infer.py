@@ -58,15 +58,15 @@ def load_checkpoint(path):
                 or adapter.get('adapter_type') != 'qwen_image_21_pbr_endpoint'
                 or adapter.get('base_model_name_or_path') != 'Qwen/Qwen-Image-2.1'
                 or adapter.get('weight_file') != path.name
-                or type(adapter.get('source_step')) is not int or adapter['source_step'] != 100000):
+                or type(adapter.get('source_step')) is not int or adapter['source_step'] < 0):
             raise ValueError('unsupported Qwen material adapter config')
         inference = adapter.get('inference_config')
         booleans = {'lora_output_projection', 'omit_all_valid_mask', 'bf16_autocast', 'deterministic_algorithms'}
         required = booleans | {'resolution', 'noise_seed', 'lora_rank', 'lora_alpha', 'attention_backend'}
         if not isinstance(inference, dict) or set(inference) != required:
             raise ValueError('Qwen adapter requires complete inference config')
-        if (type(inference['resolution']) is not int or inference['resolution'] != 1024
-                or type(inference['noise_seed']) is not int or inference['noise_seed'] != 42
+        if (type(inference['resolution']) is not int or inference['resolution'] < 32 or inference['resolution'] % 32
+                or type(inference['noise_seed']) is not int
                 or inference['attention_backend'] != 'torch'
                 or type(inference['lora_rank']) is not int or inference['lora_rank'] <= 0
                 or type(inference['lora_alpha']) not in {int, float}
