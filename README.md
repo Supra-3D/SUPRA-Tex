@@ -1,5 +1,7 @@
 <h1 align="center">SUPRA-Tex: 3D Generation with Super-Aligned Texture</h1>
 
+<p align="center"><strong>ICLR 2027</strong></p>
+
 <p align="center">
   <strong>English</strong> | <a href="README_zh-CN.md">简体中文</a>
 </p>
@@ -52,6 +54,7 @@ Learn more on the [project page](https://supra-3d.github.io/supratex/), or try t
 
 ## Release Notes
 
+- 🎉 SUPRA-Tex has been accepted to **ICLR 2027**!
 - ⚡ **[2026-12-04]** Faster inference: on A100, **512** in **7–8 s** and **1024** in about **18.55 s** (median) with the [resident service](docs/service.md). See the [fast inference profiles](docs/end_to_end.md#fast-inference-profiles). Also added a [reference trainer](deployment/runtime/qwen/examples/qwen_image_21/pbr/README.md#train-the-material-adapter) for the Qwen material model.
 - 🛡️ **[2026-10-29]** Added a default-on depth pre-filter for single-view image-to-3D, improving robustness to texture leakage near occlusion boundaries. See the [comparison and usage](docs/texturing.md#depth-pre-filter).
 - 🔥 **[2026-10-19]** Inference code released for [image-to-3D](docs/end_to_end.md) and [mesh texturing](docs/texturing.md), along with a [training overview](docs/train.md).
