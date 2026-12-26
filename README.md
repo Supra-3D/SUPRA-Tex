@@ -359,12 +359,12 @@ respective licenses.
 If you find this work useful for your research, please cite:
 
 ```bibtex
-@article{yang2026supratex,
-  title   = {{SUPRA-Tex}: 3D Generation with Super-Aligned Texture},
-  author  = {Yang, Chen and Fang, Jiemin and Meng, Fanpeng and Huang, Zihao
-             and Pang, Jichen and Wu, Guanjun and Bao, Zhikuan and Tian, Qi},
-  journal = {arXiv preprint arXiv:2610.22352},
-  year    = {2026},
-  url     = {https://arxiv.org/abs/2610.22352}
+@inproceedings{yang2026supratex,
+  title     = {{SUPRA-Tex}: 3D Generation with Super-Aligned Texture},
+  author    = {Yang, Chen and Fang, Jiemin and Meng, Fanpeng and Huang, Zihao
+               and Pang, Jichen and Wu, Guanjun and Bao, Zhikuan and Tian, Qi},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2027},
+  url       = {https://arxiv.org/abs/2610.22352}
 }
 ```

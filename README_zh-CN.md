@@ -294,12 +294,12 @@ SUPRA-Tex 的原创源码和三维材质补全模型权重采用 [MIT 许可证]
 如果 SUPRA-Tex 对你的研究有帮助，欢迎引用：
 
 ```bibtex
-@article{yang2026supratex,
-  title   = {{SUPRA-Tex}: 3D Generation with Super-Aligned Texture},
-  author  = {Yang, Chen and Fang, Jiemin and Meng, Fanpeng and Huang, Zihao
-             and Pang, Jichen and Wu, Guanjun and Bao, Zhikuan and Tian, Qi},
-  journal = {arXiv preprint arXiv:2610.22352},
-  year    = {2026},
-  url     = {https://arxiv.org/abs/2610.22352}
+@inproceedings{yang2026supratex,
+  title     = {{SUPRA-Tex}: 3D Generation with Super-Aligned Texture},
+  author    = {Yang, Chen and Fang, Jiemin and Meng, Fanpeng and Huang, Zihao
+               and Pang, Jichen and Wu, Guanjun and Bao, Zhikuan and Tian, Qi},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2027},
+  url       = {https://arxiv.org/abs/2610.22352}
 }
 ```
