@@ -10,6 +10,7 @@
   <a href="https://supra-3d.github.io/supratex/"><img src="https://img.shields.io/badge/Project-Page-blue" alt="Project page"></a>
   <a href="https://arxiv.org/abs/2610.22352"><img src="https://img.shields.io/badge/Paper-arXiv-b31b1b" alt="arXiv paper"></a>
   <a href="https://huggingface.co/spaces/UniLat3D/Supra-Tex"><img src="https://img.shields.io/badge/Demo-Hugging_Face-blueviolet" alt="Online demo"></a>
+  <a href="#try-it-on-colab"><img src="https://img.shields.io/badge/Colab-Notebooks-F9AB00?logo=googlecolab&logoColor=white" alt="Colab notebooks"></a>
   <a href="https://huggingface.co/supra3d/supra-tex"><img src="https://img.shields.io/badge/Models-Hugging_Face-yellow" alt="Model weights"></a>
   <a href="#license"><img src="https://img.shields.io/badge/License-MIT%20%2B%20third--party-green" alt="Source license"></a>
 </p>
@@ -55,6 +56,7 @@ Learn more on the [project page](https://supra-3d.github.io/supratex/), or try t
 ## Release Notes
 
 - 🎉 SUPRA-Tex has been accepted to **ICLR 2027**!
+- 📒 **[2026-12-26]** [Colab notebooks](#try-it-on-colab) released: texture a mesh on a free T4, or go from image to 3D on an L4 or A100.
 - ⚡ **[2026-12-04]** Faster inference: on A100, **512** in **7–8 s** and **1024** in about **18.55 s** (median) with the [resident service](docs/service.md). See the [fast inference profiles](docs/end_to_end.md#fast-inference-profiles). Also added a [reference trainer](deployment/runtime/qwen/examples/qwen_image_21/pbr/README.md#train-the-material-adapter) for the Qwen material model.
 - 🛡️ **[2026-10-29]** Added a default-on depth pre-filter for single-view image-to-3D, improving robustness to texture leakage near occlusion boundaries. See the [comparison and usage](docs/texturing.md#depth-pre-filter).
 - 🔥 **[2026-10-19]** Inference code released for [image-to-3D](docs/end_to_end.md) and [mesh texturing](docs/texturing.md), along with a [training overview](docs/train.md).
@@ -81,6 +83,18 @@ The agent follows the included [SUPRA-Tex skill](skills/supra-tex/SKILL.md) from
   tool. Dual-view enhancement is optional: ask for it, or accept it when the agent offers it.
 
 </details>
+
+## Try It on Colab
+
+No local GPU? Open a notebook, choose the matching GPU under **Runtime → Change runtime type**,
+then select **Runtime → Run all**.
+
+| GPU | What it does | Measured time | Notebook |
+| --- | --- | --- | --- |
+| **T4** (free) | Generates PBR textures for an existing mesh | About 5 min in total, setup included | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chensjtu/SUPRA-Tex-Colab/blob/main/notebooks/SUPRA_Tex_Colab_T4.ipynb) |
+| **L4 / A100** | Generates a textured GLB from a single image | 2.4–2.9 min per image on an A100, after about 5 min of setup | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chensjtu/SUPRA-Tex-Colab/blob/main/notebooks/SUPRA_Tex_Colab.ipynb) |
+
+Both notebooks default to faster presets, so results can differ from the full pipeline. Details and benchmarks are in [SUPRA-Tex-Colab](https://github.com/chensjtu/SUPRA-Tex-Colab).
 
 ## Pretrained Models
 

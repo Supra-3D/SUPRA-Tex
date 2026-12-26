@@ -10,6 +10,7 @@
   <a href="https://supra-3d.github.io/supratex/"><img src="https://img.shields.io/badge/Project-Page-blue" alt="项目主页"></a>
   <a href="https://arxiv.org/abs/2610.22352"><img src="https://img.shields.io/badge/Paper-arXiv-b31b1b" alt="arXiv 论文"></a>
   <a href="https://huggingface.co/spaces/UniLat3D/Supra-Tex"><img src="https://img.shields.io/badge/Demo-Hugging_Face-blueviolet" alt="在线演示"></a>
+  <a href="#在-colab-上体验"><img src="https://img.shields.io/badge/Colab-Notebooks-F9AB00?logo=googlecolab&logoColor=white" alt="Colab 笔记本"></a>
   <a href="https://huggingface.co/supra3d/supra-tex"><img src="https://img.shields.io/badge/Models-Hugging_Face-yellow" alt="模型权重"></a>
   <a href="#许可证"><img src="https://img.shields.io/badge/License-MIT%20%2B%20third--party-green" alt="源码许可证"></a>
 </p>
@@ -50,6 +51,7 @@ https://github.com/user-attachments/assets/ecc9e9ec-e91f-4eba-927d-86322796459a
 ## 更新日志
 
 - 🎉 SUPRA-Tex 已被 **ICLR 2027** 录用！
+- 📒 **[2026-12-26]** 发布 [Colab 笔记本](#在-colab-上体验)：免费 T4 可为已有网格生成纹理，L4 或 A100 可从单张图像生成 3D。
 - ⚡ **[2026-12-04]** 推理提速：在 A100 上使用[常驻服务](docs/service.md)，**512** 只需 **7–8 秒**，**1024** 约 **18.55 秒**（中位数）。查看[快速推理配置](docs/end_to_end.md#fast-inference-profiles)。同时开放 Qwen 材质模型的[参考训练代码](deployment/runtime/qwen/examples/qwen_image_21/pbr/README.md#train-the-material-adapter)。
 - 🛡️ **[2026-10-29]** 加入默认启用的深度预过滤，减少遮挡边界附近的纹理串色，提升单视角生成的鲁棒性。查看[效果对比与用法](docs/texturing.md#depth-pre-filter)。
 - 🔥 **[2026-10-19]** 发布推理代码，支持[图像生成 3D](docs/end_to_end.md)和[网格纹理生成](docs/texturing.md)，并公开[训练流程概述](docs/train.md)。
@@ -73,6 +75,19 @@ Agent 会按内置的 [SUPRA-Tex skill](skills/supra-tex/SKILL.md) 从配置环�
 - 推理需要 Linux/NVIDIA GPU 环境，纯文字输入还需要图像生成工具。双面增强是可选项，可以在请求里指定，也可以在 agent 推荐时选择。
 
 </details>
+
+## 在 Colab 上体验
+
+没有本地 GPU 也能运行：打开笔记本，在 **Runtime → Change runtime type** 中选择对应的 GPU，
+再点击 **Runtime → Run all**。
+
+| GPU | 功能 | 实测耗时 | 笔记本 |
+| --- | --- | --- | --- |
+| **T4**（免费） | 为已有网格生成 PBR 纹理 | 全程约 5 分钟，含环境准备 | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chensjtu/SUPRA-Tex-Colab/blob/main/notebooks/SUPRA_Tex_Colab_T4.ipynb) |
+| **L4 / A100** | 从单张图像生成带纹理的 GLB | A100 上每张图 2.4–2.9 分钟，首次准备约 5 分钟 | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/chensjtu/SUPRA-Tex-Colab/blob/main/notebooks/SUPRA_Tex_Colab.ipynb) |
+
+两份笔记本默认使用更快的推理配置，效果可能与完整流程略有差异。更多说明和测速结果见
+[SUPRA-Tex-Colab](https://github.com/chensjtu/SUPRA-Tex-Colab)。
 
 ## 预训练模型
 
